@@ -1,10 +1,13 @@
 // 제타 화면과 닿는 부분을 모두 모은 곳. 제타가 바뀌면 이 파일만 고친다.
 const SubQuestZeta = (() => {
+  // 제타는 대화를 다른 주소의 iframe(frame.pingpong.ai) 안에 그린다.
+  // frame.js가 그 안에서 대화를 읽고, content.js가 바깥 페이지에서 방과 화면을 맡는다.
   const SELECTORS = {
-    room: '[data-chat-room]',
+    room: '[data-chat-body]',
+    frame: '[data-chat-room] iframe',
     input: 'textarea:not([readonly]):not([disabled]), [contenteditable="true"]',
     // 대화 내용이 아닌 영역
-    ignore: 'button, input, textarea, select, [contenteditable="true"], header, nav, footer, script, style, [role="dialog"], [data-keyboard-sticky-view]',
+    ignore: 'button, input, textarea, select, [contenteditable="true"], header, nav, footer, script, style, [role="dialog"], [data-chat-top]',
   };
   const ROOM_PATH = /^\/(?:[a-z]{2}(?:-[a-z]+)?\/)?rooms\/([^/]+)\/?$/i;
 
@@ -19,7 +22,8 @@ const SubQuestZeta = (() => {
   function isRightAligned(rect, room) {
     const left = rect.left - room.left;
     const right = room.right - rect.right;
-    return left > right + 24 && right < room.width * 0.25;
+    // 왼쪽 여백은 유저 72px 이상, 캐릭터 46px, 지문 41px이다.
+    return left >= 60 && left > right + 20 && right < room.width * 0.25;
   }
 
   // 대화방의 글을 위에서 아래 순서로 읽는다: [{ text, user }]
@@ -52,7 +56,7 @@ const SubQuestZeta = (() => {
 
   // 입력창에 문장을 넣고 포커스를 준다. 쓰던 글이 있으면 뒤에 붙인다.
   function fillInput(text) {
-    const input = [...(roomElement() || document).querySelectorAll(SELECTORS.input)].filter(isVisible).pop();
+    const input = [...document.querySelectorAll(SELECTORS.input)].filter(isVisible).pop();
     if (!input) return false;
     input.focus();
     if (input.isContentEditable) {
@@ -68,5 +72,10 @@ const SubQuestZeta = (() => {
     return true;
   }
 
-  return { roomId, readBlocks, fillInput };
+  // iframe 안 입력창에 커서를 두려면 바깥에서 iframe을 먼저 포커스해야 한다.
+  const focusFrame = () => document.querySelector(SELECTORS.frame)?.focus();
+
+  return { roomId, readBlocks, fillInput, focusFrame, isRightAligned };
 })();
+
+if (typeof module !== 'undefined') module.exports = SubQuestZeta;

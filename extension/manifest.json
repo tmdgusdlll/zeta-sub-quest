@@ -3,12 +3,37 @@
   "name": "서브 퀘스트 for Zeta",
   "version": "0.1.0",
   "description": "제타 대화 속 소품·단서·약속을 퀘스트와 인벤토리로 바꿔 줍니다.",
-  "permissions": ["storage"],
+  "permissions": [
+    "storage"
+  ],
   "content_scripts": [
     {
-      "matches": ["https://zeta-ai.io/*"],
-      "js": ["detector.js", "state.js", "tracker.js", "zeta.js", "ui.js", "content.js"],
+      "matches": [
+        "https://zeta-ai.io/*"
+      ],
+      "js": [
+        "detector.js",
+        "state.js",
+        "tracker.js",
+        "zeta.js",
+        "ui.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://frame.pingpong.ai/*"
+      ],
+      "all_frames": true,
+      "js": [
+        "zeta.js",
+        "frame.js"
+      ],
       "run_at": "document_idle"
     }
-  ]
+  ],
+  "background": {
+    "service_worker": "background.js"
+  }
 }

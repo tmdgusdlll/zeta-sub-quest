@@ -1,6 +1,7 @@
 // 감지 엔진, 상태, 화면을 제타 대화방에 연결한다.
 (() => {
   const SCAN_DELAY = 600;
+  const FILL_TIMEOUT = 1000;
   const S = SubQuestState;
 
   // 데모 페이지에는 chrome.storage가 없어 localStorage를 쓴다.
@@ -54,8 +55,8 @@
       commit();
     },
     use(item) {
-      if (SubQuestZeta.fillInput(item.action)) ui.afterUse();
-      else ui.toast({ title: '입력창을 찾지 못했어요', body: item.action });
+      const fail = () => ui.toast({ title: '입력창을 찾지 못했어요', body: item.action });
+      chat.fill(item.action, (ok) => (ok ? ui.afterUse() : fail()));
     },
     complete(id) {
       const title = S.complete(current.state, id);
@@ -124,28 +125,63 @@
     scheduleScan();
   }
 
-  function scan() {
-    timer = null;
+  function onBlocks(blocks) {
     if (!current || SubQuestZeta.roomId() !== current.id) return;
-    const { replies, waiting } = current.tracker.scan(SubQuestZeta.readBlocks());
+    const { replies, waiting } = current.tracker.scan(blocks);
     if (replies.length) handleReply(replies.join('\n'));
     if (waiting) scheduleScan();
   }
 
   function scheduleScan() {
-    timer ??= setTimeout(scan, SCAN_DELAY);
+    timer ??= setTimeout(() => {
+      timer = null;
+      chat.scan();
+    }, SCAN_DELAY);
   }
 
-  new MutationObserver(() => {
-    syncRoom();
-    scheduleScan();
-  }).observe(document.body, { childList: true, characterData: true, subtree: true });
+  const onArm = () => current?.tracker.arm();
 
-  for (const type of ['pointerdown', 'keydown']) {
-    document.addEventListener(type, (event) => {
-      if (!ui.contains(event.target)) current?.tracker.arm();
-    }, true);
+  // 제타: 대화 iframe 안의 frame.js와 메시지를 주고받는다.
+  function connectFrame() {
+    let onFilled = null;
+    const send = (message) => chrome.runtime.sendMessage(message).catch(() => {});
+    chrome.runtime.onMessage.addListener((message) => {
+      if (message.type === 'blocks') onBlocks(message.blocks);
+      if (message.type === 'arm') onArm();
+      if (message.type === 'filled') onFilled?.(message.ok);
+    });
+    return {
+      scan: () => send({ type: 'scan' }),
+      fill(text, done) {
+        const timeout = setTimeout(() => onFilled(false), FILL_TIMEOUT);
+        onFilled = (ok) => {
+          clearTimeout(timeout);
+          onFilled = null;
+          done(ok);
+        };
+        SubQuestZeta.focusFrame();
+        send({ type: 'fill', text });
+      },
+    };
   }
+
+  // 데모: 대화가 같은 페이지에 있어 직접 읽는다.
+  function connectPage() {
+    for (const type of ['pointerdown', 'keydown']) {
+      document.addEventListener(type, (event) => {
+        if (!ui.contains(event.target)) onArm();
+      }, true);
+    }
+    new MutationObserver(scheduleScan)
+      .observe(document.body, { childList: true, characterData: true, subtree: true });
+    return {
+      scan: () => onBlocks(SubQuestZeta.readBlocks()),
+      fill: (text, done) => done(SubQuestZeta.fillInput(text)),
+    };
+  }
+
+  const chat = extensionStorage ? connectFrame() : connectPage();
+  new MutationObserver(syncRoom).observe(document.body, { childList: true, subtree: true });
 
   syncRoom();
 })();
