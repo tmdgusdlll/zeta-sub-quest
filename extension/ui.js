@@ -280,6 +280,7 @@ const createSubQuestUI = (actions) => {
     const el = h('div', { class: 'toast', 'data-key': key },
       h('div', { style: 'flex: 1; min-width: 0' }, h('strong', {}, title), text && h('p', { class: 'muted' }, text)),
       action && button(action, () => { el.remove(); onAction(); }, 'primary'));
+    for (const old of [...toasts.children]) if (key && old.dataset.key === key) old.remove();
     toasts.append(el);
     while (toasts.children.length > MAX_TOASTS) toasts.firstChild.remove();
     // 읽거나 누르려는 중이면 사라지지 않는다.

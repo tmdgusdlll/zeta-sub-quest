@@ -211,3 +211,51 @@ test('넘겼던 물건도 퀘스트에 필요하면 다시 뜨고, 직접 추가
   S.addItem(other.state, describeItem('초본'));
   assert.equal(S.needsItem(other.state, other.quest), false);
 });
+
+const AGAIN = '*천천히, 또박또박* 북쪽 상점가, 약초원에서, 마력 증폭용 희귀 초본 세 묶음을 받아서, 길드 약제실까지 운반해달라는 의뢰예요. *눈을 가늘게 뜨며* …이번엔 진짜 됐죠?';
+
+test('삭제한 퀘스트와 아이템은 다시 나오면 후보로 뜬다', () => {
+  const { state, quest } = withOrder();
+  assert.deepEqual(receive(state, AGAIN), []);
+  S.remove(state, 'quests', quest.id);
+  assert.deepEqual(receive(state, AGAIN).map((c) => c.quest.title), ['초본 배달하기']);
+
+  const other = S.create();
+  const { item } = S.accept(other, receive(other, '편지를 건넸다.')[0].key);
+  S.remove(other, 'items', item.id);
+  assert.equal(receive(other, '편지를 건넸다.').length, 1);
+});
+
+test('삭제를 되돌리면 같은 후보가 다시 뜨지 않는다', () => {
+  const { state, quest } = withOrder();
+  S.remove(state, 'quests', quest.id)();
+  assert.deepEqual(receive(state, AGAIN), []);
+});
+
+test('예전 버전이 남긴 기억은 후보를 막지 않는다', () => {
+  const state = S.create({ seenCandidates: ['quest:초본 배달하기'] });
+  assert.equal(receive(state, AGAIN).length, 1);
+});
+
+test('넘긴 퀘스트는 저장했다 불러와도 다시 뜨지 않는다', () => {
+  const state = S.create();
+  S.dismiss(state, receive(state, AGAIN)[0].key);
+  assert.deepEqual(receive(S.create(JSON.parse(JSON.stringify(state))), AGAIN), []);
+});
+
+test('아직 받지 않은 퀘스트를 다시 말하면 한 번 더 알리되, 쌓이지는 않는다', () => {
+  const state = S.create();
+  receive(state, AGAIN);
+  assert.equal(receive(state, AGAIN).length, 1);
+  assert.equal(state.pending.length, 1);
+});
+
+test('직접 추가한 퀘스트를 캐릭터가 설명하면 받아서 내용을 채운다', () => {
+  const state = S.create();
+  const manual = S.addQuest(state, { title: '초본 배달하기', type: '메인' });
+  const { quest } = S.accept(state, receive(state, AGAIN)[0].key);
+  assert.equal(state.quests.length, 1);
+  assert.equal(quest, manual);
+  assert.deepEqual([quest.type, quest.source, quest.uses, quest.status], ['메인', '약초원', '초본', '진행 중']);
+  assert.deepEqual(receive(state, AGAIN), []);
+});

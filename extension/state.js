@@ -1,8 +1,9 @@
 // 대화방 하나의 상태와 규칙. 화면도 저장소도 모른다.
 //
-// State { items, quests, titles, pending, seenCandidates }
+// State { items, quests, titles, pending, dismissed, seenCandidates }
 //   pending         유저가 아직 받지 않은 후보
-//   seenCandidates  한 번이라도 뜬 후보의 key (중복 억제)
+//   dismissed       유저가 넘긴 후보의 key. 다시 묻지 않는다.
+//   seenCandidates  이미 센 단서의 key (같은 장면을 두 번 세지 않는다)
 const SubQuestState = (() => {
   const { isSameThing, deliverAction } = typeof require === 'undefined' ? SubQuestDetector : require('./detector.js');
   const DEFAULT_REWARDS = {
@@ -11,7 +12,7 @@ const SubQuestState = (() => {
   const COLLECT_TOTAL = 3;
 
   const create = (saved) => ({
-    items: [], quests: [], titles: [], pending: [], seenCandidates: [], ...saved,
+    items: [], quests: [], titles: [], pending: [], dismissed: [], seenCandidates: [], ...saved,
   });
   const findQuest = (state, id) => state.quests.find((q) => q.id === id);
 
@@ -21,13 +22,17 @@ const SubQuestState = (() => {
   const wantedItems = (state) =>
     state.quests.filter((q) => needsItem(state, q)).map((q) => q.uses.split(' ').pop());
 
+  // 직접 추가해 제목뿐인 퀘스트. 캐릭터가 설명하면 내용을 채울 수 있다.
+  const isBare = (quest) => quest.status !== '완료' && quest.total === 1 && !quest.doneSignals.length;
+
   function isKnown(state, c) {
     if (c.type === 'item' && wantedItems(state).includes(c.kind)) {
       return [...state.items, ...state.pending].some((i) => i.kind === c.kind);
     }
-    if (state.seenCandidates.includes(c.key)) return true;
+    if (state.dismissed.includes(c.key)) return true;
     // "낡은 열쇠"를 안다면 그냥 "열쇠"는 같은 물건으로 본다.
     if (c.type === 'item') {
+      if (state.items.some((i) => i.id === c.key) || state.pending.some((p) => p.key === c.key)) return true;
       // 창고 퀘스트가 이미 있다면 "창고 열쇠"도 가진 열쇠를 다르게 부른 것이다.
       const label = c.name.slice(0, -c.kind.length).trim();
       const samePlace = label && c.quest?.title.includes(label) && findQuest(state, c.quest.key);
@@ -35,8 +40,8 @@ const SubQuestState = (() => {
         [...state.items, ...state.pending].some((i) => i.kind === c.kind);
     }
     const quest = findQuest(state, c.quest.key);
-    if (c.type === 'clue') return Boolean(quest && (quest.ready || quest.status === '완료'));
-    return Boolean(quest) || state.pending.some((p) => p.quest?.key === c.quest.key);
+    if (c.type === 'clue') return state.seenCandidates.includes(c.key) || Boolean(quest && (quest.ready || quest.status === '완료'));
+    return Boolean(quest && !isBare(quest)) || state.pending.some((p) => p.quest?.key === c.quest.key);
   }
 
   // 처음 보는 후보만 쌓고, 새로 쌓인 후보를 돌려준다.
@@ -48,19 +53,27 @@ const SubQuestState = (() => {
       .map((c) => (c.type === 'item' && c.quest?.uses && isKnown(state, c)
         ? { type: 'quest', key: c.quest.key, scene: c.scene, quest: c.quest } : c))
       .filter((c) => {
+        // 알림을 놓쳤을 수 있으니, 아직 받지 않은 퀘스트를 다시 말하면 한 번 더 알린다.
+        if (c.type === 'quest' && state.pending.some((p) => p.key === c.key)) return true;
         if (isKnown(state, c)) return false;
-        state.seenCandidates.push(c.key);
+        if (c.type === 'clue') state.seenCandidates.push(c.key);
         state.pending.push(c);
         return true;
       });
   }
 
-  function dismiss(state, key) {
+  const dropPending = (state, key) => {
     state.pending = state.pending.filter((c) => c.key !== key);
+  };
+
+  function dismiss(state, key) {
+    dropPending(state, key);
+    state.dismissed.push(key);
   }
 
   function pushQuest(state, { key, ...quest }) {
-    if (findQuest(state, key)) return null;
+    const existing = findQuest(state, key);
+    if (existing) return isBare(existing) && quest.doneSignals.length ? Object.assign(existing, quest, { type: existing.type }) : null;
     const added = { id: key, ...quest, progress: 0, status: '진행 중', ready: false };
     state.quests.push(added);
     return added;
@@ -79,7 +92,6 @@ const SubQuestState = (() => {
     if (state.items.some((i) => i.id === key)) return null;
     const added = { id: key, ...item, ...(quest && { questId: quest.key }), obtainedAt: Date.now() };
     state.items.push(added);
-    if (!state.seenCandidates.includes(key)) state.seenCandidates.push(key);
     linkDeliveries(state);
     return added;
   }
@@ -87,7 +99,7 @@ const SubQuestState = (() => {
   function accept(state, key) {
     const candidate = state.pending.find((c) => c.key === key);
     if (!candidate) return {};
-    dismiss(state, key);
+    dropPending(state, key);
     const item = candidate.type === 'item' ? addItem(state, candidate) : null;
     const quest = candidate.quest ? pushQuest(state, candidate.quest) : null;
     if (candidate.type === 'clue') advance(state, candidate.quest.key);
