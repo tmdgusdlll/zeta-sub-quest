@@ -47,7 +47,10 @@
     accept(key) {
       const { item, quest } = S.accept(current.state, key);
       commit();
-      if (item) ui.toast({ title: `「${item.name}」 획득` });
+      const delivery = item && current.state.quests.find((q) => q.uses && q.id === item.questId);
+      if (item) {
+        ui.toast({ title: `「${item.name}」 획득`, body: delivery && `다음 단계: ${delivery.useAction.replace('건넨다', '건네기')}` });
+      }
       if (quest) ui.toast({ title: `새 퀘스트: ${quest.title}` });
     },
     dismiss(key) {
@@ -87,11 +90,19 @@
   };
   const ui = createSubQuestUI(actions);
 
-  // 획득은 캐릭터 답장만, 완료는 유저가 방금 한 말까지 함께 본다.
+  // 획득은 캐릭터 답장만 본다. 완료와 "의뢰 맡을게"는 유저가 방금 한 말도 함께 본다.
   function handleReply(text, said) {
     const { state } = current;
+    const wanted = S.wantedItems(state);
     const ready = S.markReady(state, `${said}\n${text}`, SubQuestDetector.isQuestDone);
-    const candidates = S.addCandidates(state, SubQuestDetector.detect(text));
+    const found = SubQuestDetector.detect(text, wanted);
+    const candidates = S.addCandidates(state, [
+      ...found,
+      // 캐릭터가 설명한 의뢰가 더 자세하므로, 거기 없을 때만 유저의 말을 쓴다.
+      ...SubQuestDetector.detectTaken(said).filter((c) => !found.some((f) => f.quest?.key === c.key)),
+      // 기다리던 물건은 유저가 "받는다"고 한 말로도 얻는다.
+      ...SubQuestDetector.detect(said, wanted).filter((c) => c.type === 'item' && wanted.includes(c.kind)),
+    ]);
     if (!ready.length && !candidates.length) return;
     commit();
     for (const quest of ready) {

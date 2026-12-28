@@ -26,6 +26,11 @@ const SubQuestZeta = (() => {
     return left >= 60 && left > right + 20 && right < room.width * 0.25;
   }
 
+  // 기울인 지문을 *지문*으로 되돌려 대사와 구분한다.
+  const joinText = (nodes) => nodes
+    .map((n) => (n.parentElement.closest('em') ? `*${n.data}*` : n.data))
+    .join('').replace(/\*\*/g, '').trim();
+
   // 대화방의 글을 위에서 아래 순서로 읽는다: [{ text, user }]
   function readBlocks() {
     const room = roomElement();
@@ -47,7 +52,7 @@ const SubQuestZeta = (() => {
       range.setEndAfter(nodes[nodes.length - 1]);
       const textRect = range.getBoundingClientRect();
       return {
-        text: nodes.map((n) => n.data).join('').trim(),
+        text: joinText(nodes),
         user: isRightAligned(block.getBoundingClientRect(), roomRect) || isRightAligned(textRect, roomRect),
         top: textRect.top,
       };

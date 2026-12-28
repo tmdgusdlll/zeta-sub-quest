@@ -143,3 +143,71 @@ test('퀘스트를 완료하면 그 퀘스트를 준 아이템만 사용함이 �
   assert.ok(!letter.used);
   assert.equal(state.items.length, 2);
 });
+
+test('이미 가진 편지를 전해 달라고 하면 그 편지와 퀘스트를 잇는다', () => {
+  for (const line of ['편지를 길드장에게 전해 주세요.', '이 편지를 길드장에게 전해 주세요.']) {
+    const state = S.create();
+    const { item } = S.accept(state, receive(state, '낡은 편지를 건넸다.')[0].key);
+    const [candidate, ...rest] = receive(state, line);
+    assert.equal(rest.length, 0, line);
+    assert.equal(candidate.type, 'quest', line);
+    const { quest } = S.accept(state, candidate.key);
+    assert.equal(item.action, '*낡은 편지를 길드장에게 건넨다*');
+    S.complete(state, quest.id);
+    assert.equal(item.used, true);
+  }
+});
+
+test('퀘스트를 먼저 받고 물건을 나중에 받아도 잇는다', () => {
+  const state = S.create();
+  const { quest } = S.accept(state, receive(state, '편지를 길드장에게 전해 주세요.')[0].key);
+  const { item } = S.accept(state, receive(state, '편지를 건넸다.')[0].key);
+  S.complete(state, quest.id);
+  assert.equal(item.used, true);
+});
+
+const ORDER = '북쪽 상점가에 있는 약초원에서, 마력 증폭용 희귀 초본 세 묶음을 받아서, 길드 약제실까지 운반해달라는 의뢰예요.';
+const withOrder = () => {
+  const state = S.create();
+  const { quest } = S.accept(state, receive(state, ORDER)[0].key);
+  return { state, quest };
+};
+const hear = (state, text) => S.addCandidates(state, detect(text, S.wantedItems(state)));
+
+test('배달 퀘스트는 물건을 받은 뒤에야 완료 후보가 된다', () => {
+  const { state, quest } = withOrder();
+  assert.equal(quest.source, '약초원');
+  assert.equal(S.needsItem(state, quest), true);
+  assert.deepEqual(S.markReady(state, '길드 약제실에 도착했다.', isQuestDone), []);
+
+  const [candidate, ...rest] = hear(state, '약초원 주인이 초본 세 묶음을 건넸다.');
+  assert.equal(rest.length, 0);
+  assert.equal(candidate.name, '초본');
+  const { item } = S.accept(state, candidate.key);
+  assert.equal(item.action, '*초본을 약제실에 건넨다*');
+  assert.equal(S.needsItem(state, quest), false);
+
+  assert.deepEqual(S.markReady(state, '약초원 주인이 초본을 건넸다.', isQuestDone), []);
+  assert.equal(S.markReady(state, '길드 약제실에 도착했다.', isQuestDone).length, 1);
+  S.complete(state, quest.id);
+  assert.equal(item.used, true);
+});
+
+test('기다리던 물건은 "받았다"는 말로도 잡고, 부탁이나 가정은 잡지 않는다', () => {
+  for (const line of ['*약초원에서 초본을 받는다*', '초본을 챙겼다.', '여기 초본이에요. 받으세요.']) {
+    assert.deepEqual(hear(withOrder().state, line).map((c) => c.name), ['초본'], line);
+  }
+  for (const line of ['초본을 주세요.', '아직 초본을 못 받았어요.', '초본을 받으시면 약제실로 가세요.', '초본을 건네주면 돼요.', ORDER]) {
+    assert.deepEqual(hear(withOrder().state, line).filter((c) => c.type === 'item'), [], line);
+  }
+});
+
+test('넘겼던 물건도 퀘스트에 필요하면 다시 뜨고, 직접 추가해도 이어진다', () => {
+  const { state } = withOrder();
+  S.dismiss(state, hear(state, '초본을 건넸다.')[0].key);
+  assert.equal(hear(state, '초본을 건넸다.').length, 1);
+
+  const other = withOrder();
+  S.addItem(other.state, describeItem('초본'));
+  assert.equal(S.needsItem(other.state, other.quest), false);
+});

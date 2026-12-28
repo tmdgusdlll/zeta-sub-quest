@@ -4,6 +4,7 @@
 //   pending         유저가 아직 받지 않은 후보
 //   seenCandidates  한 번이라도 뜬 후보의 key (중복 억제)
 const SubQuestState = (() => {
+  const { isSameThing, deliverAction } = typeof require === 'undefined' ? SubQuestDetector : require('./detector.js');
   const DEFAULT_REWARDS = {
     메인: '이야기를 이끈 자', 서브: '곁길을 걷는 자', 약속: '약속을 지킨 사람', 수집: '단서 수집가',
   };
@@ -14,7 +15,16 @@ const SubQuestState = (() => {
   });
   const findQuest = (state, id) => state.quests.find((q) => q.id === id);
 
+  // 배달할 물건을 아직 받지 못한 퀘스트인지
+  const needsItem = (state, quest) => Boolean(quest.uses) && quest.status !== '완료' &&
+    !state.items.some((i) => i.questId === quest.id);
+  const wantedItems = (state) =>
+    state.quests.filter((q) => needsItem(state, q)).map((q) => q.uses.split(' ').pop());
+
   function isKnown(state, c) {
+    if (c.type === 'item' && wantedItems(state).includes(c.kind)) {
+      return [...state.items, ...state.pending].some((i) => i.kind === c.kind);
+    }
     if (state.seenCandidates.includes(c.key)) return true;
     // "낡은 열쇠"를 안다면 그냥 "열쇠"는 같은 물건으로 본다.
     if (c.type === 'item') {
@@ -34,6 +44,9 @@ const SubQuestState = (() => {
     return candidates
       // 단서는 장면이 다르면 새 단서다.
       .map((c) => (c.type === 'clue' ? { ...c, key: `${c.key}|${c.scene}` } : c))
+      // 이미 가진 물건을 전해 달라는 말이면 퀘스트만 새로 띄운다.
+      .map((c) => (c.type === 'item' && c.quest?.uses && isKnown(state, c)
+        ? { type: 'quest', key: c.quest.key, scene: c.scene, quest: c.quest } : c))
       .filter((c) => {
         if (isKnown(state, c)) return false;
         state.seenCandidates.push(c.key);
@@ -53,11 +66,21 @@ const SubQuestState = (() => {
     return added;
   }
 
+  // 전해 줄 물건과 퀘스트를 잇는다. 어느 쪽을 먼저 받아도 된다.
+  function linkDeliveries(state) {
+    for (const quest of state.quests) {
+      if (!needsItem(state, quest)) continue;
+      const item = state.items.find((i) => !i.questId && isSameThing(i, quest.uses));
+      if (item) Object.assign(item, { questId: quest.id, action: deliverAction(item.name, quest) });
+    }
+  }
+
   function addItem(state, { key, type, quest, ...item }) {
     if (state.items.some((i) => i.id === key)) return null;
     const added = { id: key, ...item, ...(quest && { questId: quest.key }), obtainedAt: Date.now() };
     state.items.push(added);
     if (!state.seenCandidates.includes(key)) state.seenCandidates.push(key);
+    linkDeliveries(state);
     return added;
   }
 
@@ -68,6 +91,7 @@ const SubQuestState = (() => {
     const item = candidate.type === 'item' ? addItem(state, candidate) : null;
     const quest = candidate.quest ? pushQuest(state, candidate.quest) : null;
     if (candidate.type === 'clue') advance(state, candidate.quest.key);
+    linkDeliveries(state);
     return { item, quest };
   }
 
@@ -88,7 +112,7 @@ const SubQuestState = (() => {
 
   // 답장에 완료 신호가 나온 퀘스트를 완료 후보로 올린다. 확정은 유저가 한다.
   function markReady(state, text, isQuestDone) {
-    const ready = state.quests.filter((q) => q.status !== '완료' && !q.ready && isQuestDone(text, q));
+    const ready = state.quests.filter((q) => q.status !== '완료' && !q.ready && !needsItem(state, q) && isQuestDone(text, q));
     for (const quest of ready) quest.ready = true;
     return ready;
   }
@@ -119,7 +143,7 @@ const SubQuestState = (() => {
 
   return {
     create, addCandidates, dismiss, accept, addItem, addQuest, advance,
-    markReady, postpone, complete, remove, badgeCount,
+    markReady, needsItem, wantedItems, postpone, complete, remove, badgeCount,
   };
 })();
 

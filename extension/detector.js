@@ -16,7 +16,7 @@ const SubQuestDetector = (() => {
   const ITEMS_BY_GENRE = {
     common: {
       편지: {}, 사진: {}, 일기장: {}, 수첩: {}, 쪽지: {}, 상자: {}, 손수건: {},
-      책: {}, 장부: {}, 서류: {}, 계약서: {}, 의뢰서: {}, 동전: {}, 금화: {},
+      책: {}, 장부: {}, 서류: {}, 계약서: {}, 의뢰서: {}, 수령증: {}, 통행증: {}, 소포: {}, 동전: {}, 금화: {},
       시계: {}, 회중시계: { rarity: '희귀' },
       열쇠: { rarity: '희귀' },
     },
@@ -60,18 +60,18 @@ const SubQuestDetector = (() => {
   const CLUE = '단서|흔적|조각|기록';
 
   // "지하실 열쇠"처럼 장소도 이름의 일부로 본다.
-  const ITEM_RE = new RegExp(
-    `${HEAD}((?:(?:${oneOf([...MODIFIERS, ...PLACES])})\\s+){0,2})(${NOUN})${TAIL}(?!의?\\s*(?:${CLUE}))(?!\\s*(?:몰라|모르|모른))`, 'g');
+  const itemPattern = (nouns) => new RegExp(
+    `${HEAD}((?:(?:${oneOf([...MODIFIERS, ...PLACES])})\\s+){0,2})(${nouns})${TAIL}(?!의?\\s*(?:${CLUE}))(?!\\s*(?:몰라|모르|모른))`, 'g');
   const CLUE_RE = new RegExp(`${HEAD}(?:(${NOUN})의?\\s*)?(${CLUE})${TAIL}`, 'g');
   const PLACE_RE = new RegExp(`${HEAD}(${oneOf(PLACES)})`);
 
   // 유저에게 건네는 표현. "건넨 편지", "건네받다", "받아들이다"는 제외한다.
   const GIVE_RE = new RegExp([
-    '건넨다', '건넸(?!던)', '건네(?!받|지|주지|준(?!다)|줬던|줄래|줘|주세|주시|주겠|달라)',
+    '건넨다', '건넸(?!던)', '건네(?!받|지|주지|준(?!다)|줬던|줄래|줘|주세|주시|주겠|주면|면|달라)',
     '쥐[여어]\\s*(?:준다|주며|주었|줬|줄게)', '(?:끼워|걸어)\\s*(?:준다|주며|줬|줄게)', '내민다', '내밀며', '내밀었',
     `${HEAD}받아(?![가-힣]|\\s*(?:든|들))`, `${HEAD}받아(?:줘|요|둬)`,
     '챙겨(?!야|\\s*왔)', '가져가(?!지|던)', `${HEAD}가져(?![가-힣])`,
-    `${HEAD}줄게`, '선물이야', '선물할게', '앞에\\s*(?:펼쳐|내려|올려|밀어)\\s*놓(?:았|는다|으며)', '맡길게', '받으(?:세요|시|십시오|렴)', '챙기(?:세요|시|십시오|렴)', '드릴게', '드립니다', '맡아\\s*(?:줘|둬)',
+    `${HEAD}줄게`, '선물이야', '선물할게', '앞에\\s*(?:펼쳐|내려|올려|밀어)\\s*놓(?:았|는다|으며)', '쪽으로\\s*(?:보내|밀어|건네)', '맡길게', '받으(?:세요|시(?!면|고|는|던|려|었)|십시오|렴)', '챙기(?:세요|시|십시오|렴)', '드릴게', '드립니다', '맡아\\s*(?:줘|둬)',
     '(?:네가|니가|너가|당신이|그대가)\\s*(?:갖고|가지고|지니고)\\s*있어',
   ].join('|'));
   // 물건이 직접 오가는 표현. 이때는 사전에 없는 물건도 목적어로 잡는다.
@@ -79,6 +79,8 @@ const SubQuestDetector = (() => {
     + '|앞에\\s*(?:펼쳐|내려|올려|밀어)\\s*놓(?:았|는다|으며)');
   const OBJECT_RE = new RegExp(`${HEAD}((?:(?:${oneOf(MODIFIERS)})\\s+){0,2})([가-힣]{2,})[을를](?![가-힣])`, 'g');
   const NOT_THING_RE = /^(?:손.*|팔.*|인사|시선|눈길|고개|얼굴|미소|한마디|농담|질문|대답|이야기|위로|조언|제안|도움|마음|사과|악수|축하|칭찬|이름|무언가|그것|이것)$/;
+  // 퀘스트 때문에 기다리던 물건이면 "받았다"는 말도 획득으로 본다.
+  const RECEIVED_RE = /받았|받는다|받아\s*(?:든|들)|건네받|챙겼|챙긴다/;
   const FOUND_RE = /발견|찾았|찾아냈|보인다|보여|남아|떨어져|주웠|줍는다/;
   const NEGATIVE_RE = /없|못|않/;
 
@@ -93,27 +95,84 @@ const SubQuestDetector = (() => {
     [/^(.*)하자$/, '하기', '했'],
   ];
   const OPENED = '열렸|열린다|열었|열리(?:고|며|자|더니|면서)|열려(?!야|면)|열고(?!\\s*싶)';
+  const DELIVERED = '전했|전달했|건넸|건넨다|건네(?:고|며|자|준다|주었|줬)';
+  // "~해야 해", "~해 줘", "~해 주세요". "찾아주셔서 고마워요"처럼 지난 일은 뺀다.
+  const ASK = '(?:야|다?줘(?!서)|다?주(?!셔|셨|었|신|며|고)|달[라래])';
+  const FETCH = `(?:${ASK}|다?오세요|다?와)`;
+  // [부탁하는 말, 제목에 쓸 동사, 완료 신호, 칭호]
+  const STEM_RE = /^(?:찾아|열어|전해|구해|모아|지켜|잡아|부탁|[가-힣]{2}해)/;
+  // 힌트로 보여 줄 행동. {n}은 "편지를"처럼 조사까지 붙은 대상이다.
+  const HINTS = {
+    찾기: '{n} 찾아 나선다', 구하기: '{n} 구하러 간다', 모으기: '{n} 모은다', 지키기: '{n} 지킨다',
+    호위하기: '{n} 호위한다', 처치하기: '{n} 향해 무기를 든다', 조사하기: '{n} 조사한다', 정리하기: '{n} 정리한다',
+  };
+  const COUNTABLE_RE = /^(?:모으기|구하기|찾기|처치하기)$/;
   const GOAL_VERBS = [
-    [/^찾아(?:야|줘|주)/, '찾기', '찾았|찾아냈|발견했', '끝내 찾아낸 자'],
-    [/^열어(?:야|줘|주)/, '열기', OPENED, '닫힌 것을 연 자'],
-    [/^전해(?:야|줘|주)/, '전하기', '전했|건넸|전달했', '마음을 전한 자'],
-    [/^구해(?:야|줘|주)/, '구하기', '구했|구해냈', '구원자'],
-    [/^지켜(?:야|줘|주)/, '지키기', '지켰|지켜냈', '끝까지 지킨 자'],
-    [/^(?:토벌|처치|퇴치)해(?:야|줘|주)/, '처치하기', '토벌했|처치했|퇴치했|쓰러뜨렸|물리쳤', '위협을 물리친 자'],
-    [/^부탁(?:해|할게|드려|드립니다)/, '부탁 들어주기', '고마워|고맙', '부탁을 들어준 사람'],
-  ];
+    [`찾아${ASK}`, '찾기', '찾았|찾아냈|발견했', '끝내 찾아낸 자'],
+    [`열어${ASK}`, '열기', OPENED, '닫힌 것을 연 자'],
+    [`전해${ASK}`, '전하기', DELIVERED, '마음을 전한 자'],
+    [`(?:배달|운반)해${ASK}`, '배달하기', `${DELIVERED}|배달했|운반했|도착`, '믿음직한 배달부'],
+    [`구해${FETCH}`, '구하기', '구했|구해냈', '구원자'],
+    [`(?:모아|채집해|수집해)${FETCH}`, '모으기', '모았|모였|채집했|수집했', '부지런한 수집가'],
+    [`지켜${ASK}`, '지키기', '지켰|지켜냈', '끝까지 지킨 자'],
+    [`(?:호위|호송)해${ASK}`, '호위하기', '호위했|호송했|지켜냈|도착', '든든한 호위'],
+    [`(?:토벌|처치|퇴치|소탕|사냥)해${ASK}|잡아${FETCH}`, '처치하기', '토벌했|처치했|퇴치했|소탕했|사냥했|쓰러뜨렸|쓰러졌|쓰러진다|물리쳤', '위협을 물리친 자'],
+    [`(?:조사|수색)해${ASK}`, '조사하기', '조사했|알아냈|밝혀냈|밝혀졌|찾았|찾아냈', '진실에 다가선 자'],
+    [`(?:정리|청소)해${ASK}`, '정리하기', '정리했|청소했|치웠|깨끗', '말끔한 일꾼'],
+    ['부탁(?:해|할게|드려|드립니다)', '부탁 들어주기', '고마워|고맙', '부탁을 들어준 사람'],
+  ].map(([pattern, ...rest]) => [new RegExp(`^${pattern}`), ...rest]);
+  // "고블린 토벌 의뢰가 들어왔어요"
+  const COMMISSION_RE = /([가-힣_]+)\s+(토벌|처치|퇴치|소탕|사냥|조사|수색|배달|운반|호위|호송|채집|수집|정리|청소)\s*의뢰/;
+  // "고블린 토벌이요", 보상 얘기와 함께 나온 "고블린 토벌."
+  const JOB_RE = /([가-힣_]+)\s+(토벌|처치|퇴치|소탕|사냥|조사|수색|배달|운반|호위|호송|채집|수집)(이요|이에요|입니다|이네요)?[\s'’)]*$/;
+  const COMMISSION_OVER_RE = /끝났|끝난|끝냈|마쳤|완료|취소|거절|실패|없/;
+  const NOT_TARGET_RE = /(?:한|운|른|던|는|온|며|면서|어서|아서|더니|지만|는데|네요|어요)$|^(?:지금|혹시|다음|이번|첫|오늘|새|길드|긴급|특별|단순)$/;
+  const NUMBERS = { 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10 };
+  const COUNT = `(?<![가-힣\\d])((${oneOf(Object.keys(NUMBERS))}|[1-9]\\d?)\\s*(?:개|마리|송이|장|병|뿌리|포기|자루|권|닢|가지|묶음|다발))(?:만|정도|쯤|씩)?[을를]?(?![가-힣])`;
+  const COUNT_RE = new RegExp(COUNT);
+  // "개체 수 다섯"처럼 단위 없이 말한 개수
+  const TALLY = { ...NUMBERS, 하나: 1, 둘: 2, 셋: 3, 넷: 4 };
+  const TALLY_RE = new RegExp(`(?:개체\\s*수|마릿수|수량|총)[는은]?\\s*((${oneOf(Object.keys(TALLY))}|[1-9]\\d?))`);
+  // 유저가 의뢰를 맡겠다고 하는 말
+  const TAKE_RE = /의뢰.*(?:할래|할게|하겠|맡을게|맡겠|받을게|받겠|수락)/;
+  const REFUSE_RE = /(?:^|\s)(?:안|못)\s|말고|취소|거절|넘길|넘기/;
+  // 앞에서 말한 물건을 다시 가리키는 말: "두 장을", "이걸"
+  const POINTING_RE = new RegExp(`${COUNT}|${HEAD}[이그](?:거|걸|것)`);
+  const INTERJECTION_RE = /^(?:(?:아|음|어|자|저|저기|그리고|그럼|그런데|근데|혹시)[,\s]+)+/;
+  // 전해 달라고 해도 물건은 아닌 것
+  const MESSAGE_RE = /^(?:말|말씀|소식|안부|뜻|진심|감사|부탁)$/;
   const FILLER_RE = /^(?:꼭|같이|함께|또|다시|우리|놀러|둘이|둘이서|한번|반드시|빨리|어서|좀|먼저|제발|약속해|[가-힣]+(?:에게|한테|께))$/;
   const PRONOUN_RE = /^(?:나|너|저|그|그녀|이것|그것|저것|이거|그거|이걸|그걸|우리|뭔가|무언가)$/;
+
+  const escapeRe = (word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  // "운반할 것", "토벌하는 의뢰예요", "찾으면 돼요"를 모두 "~해야"로 바꿔 한 가지 모양으로 다룬다.
+  const TASK = '(?:의뢰|일이|일입|임무|퀘스트)';
+  const DO_RE = new RegExp('(토벌|처치|퇴치|소탕|사냥|배달|운반|호위|호송|채집|수집|조사|수색|정리|청소)'
+    + `(?:할\\s*것(?=[\\s'’)]*$)|(?:하는|하라는)\\s*(?=${TASK})|하(?:시)?면\\s*(?=돼|됩|되)|하세요|하십시오|하셔야)`, 'g');
+  const VERB_RES = [
+    [/찾(?:을\s*것(?=[\s'’)]*$)|(?:는|으라는)\s*(?=의뢰|일이|일입|임무)|으(?:시)?면\s*(?=돼|됩|되)|으세요)/g, '찾아야 '],
+    [/모(?:을\s*것(?=[\s'’)]*$)|으(?:는|라는)\s*(?=의뢰|일이|일입|임무)|으(?:시)?면\s*(?=돼|됩|되)|으세요)/g, '모아야 '],
+    [/전(?:할\s*것(?=[\s'’)]*$)|하(?:는|라는)\s*(?=의뢰|일이|일입|임무)|하(?:시)?면\s*(?=돼|됩|되))/g, '전해야 '],
+    [/구(?:할\s*것(?=[\s'’)]*$)|하(?:는|라는)\s*(?=의뢰|일이|일입|임무)|하(?:시)?면\s*(?=돼|됩|되))/g, '구해야 '],
+    [/지(?:킬\s*것(?=[\s'’)]*$)|키(?:는|라는)\s*(?=의뢰|일이|일입|임무)|키(?:시)?면\s*(?=돼|됩|되))/g, '지켜야 '],
+  ];
+  const normalizeAsk = (scene) =>
+    VERB_RES.reduce((text, [pattern, ask]) => text.replace(pattern, ask), scene
+      .replace(DO_RE, '$1해야 ')
+      .replace(/오(?:시)?면\s*(?=돼|됩|되)/g, '오세요 ')
+      .replace(/([가-힣])\s*(?:무리|떼)(?=[를을])/g, '$1'));
 
   // ── 도우미 ────────────────────────────────────────────
   // 받침이 있으면 "을", 없으면 "를"
   const objectJosa = (word) => ((word.charCodeAt(word.length - 1) - 0xac00) % 28 > 0 ? '을' : '를');
+  const withJosa = (word) => `${word}${objectJosa(word)}`;
   const splitSentences = (text) =>
-    text.split(/[.!?~…\n"“”*]+/).map((s) => s.trim()).filter(Boolean);
+    text.split(/[.!?~…\n"“”*]+|:\s|\s[—–-]\s/).map((s) => s.trim()).filter(Boolean);
   const splitWords = (sentence) =>
     sentence
-      .replace(/(찾아|열어|전해|구해|지켜|토벌해|처치해|퇴치해)\s+(?=줘|주)/g, '$1')
-      .split(/[^가-힣a-zA-Z0-9]+/).filter(Boolean);
+      .replace(/(찾아다?|구해다?|모아다?|잡아다?|열어|전해|지켜|(?:토벌|처치|퇴치|소탕|사냥|배달|운반|호위|호송|채집|수집|조사|수색|정리|청소)해)\s+(?=줘|주|달라|달래|오세요|와)/g, '$1')
+      .split(/[^가-힣a-zA-Z0-9_]+/).filter(Boolean);
   // ponytail: 형태소 분석 없이 끝 글자만 뗀다. 오탐이 거슬리면 LLM 추출로 교체.
   const stripPlaceJosa = (word) => word.replace(/(?<=.)(?:에서|으로|에|로|을|를)$/, '');
 
@@ -148,25 +207,37 @@ const SubQuestDetector = (() => {
 
   const itemAction = (kind, name, place) => {
     if (kind === '열쇠') return `*${name}로 ${place && !name.includes(place) ? `${place} ` : ''}문을 연다*`;
-    const template = ITEMS[kind].action || `{n}${objectJosa(kind)} 꺼내 보여준다`;
+    const template = ITEMS[kind]?.action || `{n}${objectJosa(kind)} 꺼내 보여준다`;
     return `*${template.replace('{n}', name)}*`;
   };
 
   const rarityOf = (name, kind) =>
     LEGENDARY.some((word) => name.startsWith(`${word} `)) ? '전설' : ITEMS[kind]?.rarity || '일반';
 
+  // "손을 내밀었다", "인사를 건넸다"
+  const givesNoThing = (scene) => {
+    const object = scene.slice(0, scene.search(GIVE_RE)).match(/[가-힣]+(?=[을를](?![가-힣]))/g)?.pop();
+    return Boolean(object && NOT_THING_RE.test(object));
+  };
+
   // ── 종류별 감지 ───────────────────────────────────────
-  const findItems = (sentences, place) => {
-    const mentions = sentences.map((s) => [...s.matchAll(ITEM_RE)].map((m) => ({
+  const findItems = (sentences, place, wanted) => {
+    const itemRe = itemPattern([NOUN, ...wanted.map(escapeRe)].join('|'));
+    const mentions = sentences.map((s) => [...s.matchAll(itemRe)].map((m) => ({
       kind: m[2], name: `${m[1]}${m[2]}`.replace(/\s+/g, ' '),
     })));
     const found = new Map();
     sentences.forEach((scene, i) => {
       // "낡은 열쇠야. 받아."처럼 다음 문장에서 건네는 경우도 본다.
-      const given = GIVE_RE.test(scene) ||
-        (i + 1 < sentences.length && !mentions[i + 1].length && GIVE_RE.test(sentences[i + 1]));
+      const received = RECEIVED_RE.test(scene) && !NEGATIVE_RE.test(scene) &&
+        mentions[i].some((m) => wanted.includes(m.kind));
+      const given = received || GIVE_RE.test(scene) ||
+        (i + 1 < sentences.length && !mentions[i + 1].length && GIVE_RE.test(sentences[i + 1]) && !givesNoThing(sentences[i + 1]));
       if (!given) return;
-      for (const { kind } of mentions[i]) {
+      // "두 장을 내 쪽으로 보내며"처럼 가리키기만 하면 바로 앞에서 말한 물건을 찾는다.
+      const pointsBack = !mentions[i].length && GIVE_RE.test(scene) && POINTING_RE.test(scene);
+      const from = pointsBack ? [i - 1, i - 2, i - 3].find((k) => mentions[k]?.length) ?? i : i;
+      for (const { kind } of mentions[from]) {
         if (found.has(kind)) continue;
         // 같은 답장 안에서 가장 자세히 부른 이름을 쓴다.
         const name = mentions.flat().filter((m) => m.kind === kind)
@@ -176,15 +247,16 @@ const SubQuestDetector = (() => {
         found.set(kind, {
           type: 'item', key: `item:${name}`, name, kind,
           rarity: rarityOf(name, kind),
-          scene, action: itemAction(kind, name, itemPlace), ...(quest && { quest }),
+          scene: sentences[from], action: itemAction(kind, name, itemPlace), ...(quest && { quest }),
         });
       }
     });
     // 사전에 없는 물건: 건네는 말 바로 앞의 목적어를 본다.
     sentences.forEach((scene, i) => {
-      const handover = mentions[i].length ? null : scene.match(HANDOVER_RE);
+      const plain = scene.replace(new RegExp(`[을를]?\\s*${COUNT}`), '를 ');
+      const handover = mentions[i].length ? null : plain.match(HANDOVER_RE);
       if (!handover || new RegExp(CLUE).test(scene)) return;
-      const object = [...scene.slice(0, handover.index).matchAll(OBJECT_RE)].pop();
+      const object = [...plain.slice(0, handover.index).matchAll(OBJECT_RE)].pop();
       if (!object || NOT_THING_RE.test(object[2])) return;
       const name = `${object[1]}${object[2]}`.replace(/\s+/g, ' ');
       if (!found.has(object[2])) found.set(object[2], { type: 'item', ...describeItem(name), scene });
@@ -240,39 +312,142 @@ const SubQuestDetector = (() => {
     return [];
   };
 
-  const findGoals = (scene) => {
-    const words = splitWords(scene);
-    return words.flatMap((word, i) => {
-      const verb = GOAL_VERBS.find(([pattern]) => pattern.test(word));
-      const at = objectIndex(words, i);
-      if (!verb || at < 0) return [];
-      const object = words[at].replace(/(?<=.)[을를]$/, '');
-      const known = object in ITEMS || PLACES.includes(object);
-      if ((object === words[at] && !known) || PRONOUN_RE.test(object)) return [];
+  // "이 낡은 편지를 길드장에게 전해 주세요" → 어떤 물건을, 지금 건네는지, 어디에 쓰는지
+  const deliveryOf = (words, at, object) => {
+    if (NOT_THING_RE.test(object) || MESSAGE_RE.test(object)) return {};
+    let first = at;
+    while (MODIFIERS.includes(words[first - 1])) first--;
+    const receiver = words.find((w) => /.(?:에게|한테|께)$/.test(w));
+    const place = words.slice(at + 1).find((w) => /.(?:까지|으로|로)$/.test(w))?.replace(/(?:까지|으로|로)$/, '');
+    const source = words.slice(0, at).findLast((w) => /.에서$/.test(w))?.replace(/에서$/, '');
+    const target = receiver || (place && `${place}에`);
+    return {
+      uses: object, place, source,
+      destination: receiver?.replace(/(?:에게|한테|께)$/, '') || place,
+      useAction: `${target ? `${target} ` : ''}건넨다`,
+      given: words[first - 1] === '이' && [...words.slice(first, at), object].join(' '),
+    };
+  };
 
-      const [, action, done, rewardTitle] = verb;
-      if (action === '열기') {
-        const place = [object, words[at - 1]].find((w) => PLACES.includes(w));
-        if (object === '문' || place) return [openQuest(place)];
-      }
-      const title = `${object} ${action}`;
-      return [makeQuest('서브', title, title, {
-        hintKeywords: [object, action], doneSignals: [object, done], rewardTitle,
-      })];
+  // 부탁한 말에서 동사 앞까지를 그대로 써서 "어디서 무엇을 어디로"가 남게 한다.
+  const goalOf = (scene, end, title, action) => {
+    const goal = `${scene.slice(0, end).trim().replace(INTERJECTION_RE, '')} ${action}`;
+    const same = goal.replace(/[을를]? /g, '') === title.replace(/ /g, '');
+    return same || end <= 0 || goal.length > 80 ? title : goal;
+  };
+
+  const makeGoal = ([, action, done, rewardTitle], { scene, end, object, owner = '', count, place, source, destination, uses, useAction }) => {
+    const title = `${owner}${object} ${action}`;
+    const counted = count && COUNTABLE_RE.test(action);
+    const target = `${object}${objectJosa(object)}`;
+    const hint = useAction ? `${target} ${useAction}` : HINTS[action]?.replace('{n}', target);
+    const thing = escapeRe(object.split(' ').pop());
+    // 배달은 받는 곳이 함께 나와야 한다. 물건을 받을 때의 "건넸다"와 구분하기 위해서다.
+    const delivered = destination && [
+      `${destination}[\\s\\S]*(?:${done})|(?:${done})[\\s\\S]*${destination}|${thing}[\\s\\S]*(?:전했|전달했|배달했|운반했)`,
+    ];
+    return makeQuest(action === '모으기' ? '수집' : '서브', title, goalOf(scene, end, title, action), {
+      total: counted ? TALLY[count[2]] || Number(count[2]) : 1,
+      hintKeywords: [object, place].filter(Boolean),
+      // 긴 이름은 끝 단어로 줄여 부르는 일이 많다. 여러 개를 모을 때는 하나 얻은 것을 완료로 보지 않는다.
+      doneSignals: delivered || [thing, done,
+        ...(counted ? [`${HEAD}다\\s|모두|전부|마지막|${count[1]}`] : [])],
+      rewardTitle, ...(hint && { hint: `*${hint}*` }), ...(uses && { uses, useAction, source }),
     });
   };
 
+  // [{ quest, given }]. given은 부탁하면서 함께 건넨 물건의 이름
+  // next: 바로 다음 문장. "고블린 토벌. 동쪽 숲 외곽, 개체 수 다섯."처럼 설명이 따라올 수 있다.
+  const findGoals = (sentence, text, next = '') => {
+    let scene = normalizeAsk(sentence);
+    let detail = next.length <= 40 && !/(?:[다요죠네까지래아어며고]|보상.*)$/.test(next) ? next : '';
+    // "고블린 토벌, 동쪽 숲, 다섯 마리": 다른 일이 섞이지 않고 개수가 있으면 의뢰 하나다.
+    const [head, ...tail] = scene.split(/,\s*/);
+    if (tail.length && JOB_RE.test(head) && COUNT_RE.test(tail.join(', ')) && !tail.some((part) => JOB_RE.test(part))) {
+      scene = head;
+      detail = tail.join(', ');
+    }
+    const countIn = (part) => part.match(COUNT_RE) || part.match(TALLY_RE);
+    const detailCount = countIn(detail);
+    const count = countIn(scene) || detailCount;
+    const plain = scene
+      // 따옴표로 묶은 이름은 한 단어로 다룬다.
+      .replace(/['‘]([^'‘’]{2,30})['’]/g, (_, name) => name.trim().replace(/\s+/g, '_'))
+      // "약초 세 개만" → "약초를"
+      .replace(new RegExp(`[을를]?\\s*${COUNT}`), '를 ');
+    const nameOf = (word) => word.replace(/(?<=.)[을를]$/, '').replace(/_/g, ' ');
+
+    const job = scene.includes(',') ? null : plain.match(JOB_RE);
+    const commission = plain.match(COMMISSION_RE) || ((job?.[3] || detailCount || /보상|난이도/.test(text) || /^\S+\s+\S+$/.test(plain.trim())) && job);
+    if (commission && !COMMISSION_OVER_RE.test(plain) && !NOT_TARGET_RE.test(commission[1])) {
+      const verb = GOAL_VERBS.find(([pattern]) => pattern.test(`${commission[2]}해야`));
+      const end = scene.search(new RegExp(`${commission[2]}\\s*(?:의뢰|이|입|[\\s'’)]*$)`));
+      const quest = makeGoal(verb, { scene, end, object: nameOf(commission[1]).replace(/(?<=.)의$/, ''), count });
+      if (job && detail) quest.goal += ` (${detail})`;
+      return [{ quest }];
+    }
+
+    const words = splitWords(plain);
+    return words.flatMap((word, i) => {
+      const verb = GOAL_VERBS.find(([pattern]) => pattern.test(word));
+      let at = objectIndex(words, i);
+      if (!verb || at < 0) return [];
+      // "소포를 옆 마을까지 배달해"처럼 목적지가 사이에 끼면 그 앞의 목적어를 찾는다.
+      // 전해 줄 때는 "성문 경비대장에게"처럼 받는 사람을 꾸미는 말도 건너뛴다.
+      const delivers = /^(?:전하기|배달하기)$/.test(verb[1]);
+      if (/.(?:까지|으로|로|에)$/.test(words[at]) || (delivers && !/.[을를]$/.test(words[at]))) {
+        const before = words.slice(0, at).findLastIndex((w) => /.[을를]$/.test(w));
+        if (before >= 0) at = before;
+      }
+      const object = words[at] === '마을' ? '마을' : nameOf(words[at]);
+      const known = object === '마을' || object in ITEMS || PLACES.includes(object);
+      if ((object === words[at] && !known) || PRONOUN_RE.test(object)) return [];
+      if (/^(?:생각|마음|감정|상황|머리|자리|중심|균형|기회|날짜|손|팔|손목|팔짱)$/.test(object)) return [];
+
+      const [, action] = verb;
+      if (action === '열기') {
+        const place = [object, words[at - 1]].find((w) => PLACES.includes(w));
+        if (object === '문' || place) return [{ quest: openQuest(place) }];
+      }
+      const owner = /^(?:조사하기|찾기)$/.test(action) && /.의$/.test(words[at - 1] || '') && !/^(?:나|너|저|그|그녀|우리|당신)의$/.test(words[at - 1])
+        ? `${words[at - 1]} ` : '';
+      const end = scene.lastIndexOf(word.match(STEM_RE)[0]);
+      const { given, ...delivery } = delivers ? deliveryOf(words, at, object) : {};
+      return [{ quest: makeGoal(verb, { scene, end, object, owner, count, ...delivery }), given }];
+    });
+  };
+
+  // 이름이 "낡은 편지"여도 "편지"와 같은 물건으로 본다.
+  const isSameThing = (item, thing) => item.name === thing || item.name.endsWith(` ${thing}`) || thing.endsWith(` ${item.name}`);
+  const deliverAction = (name, quest) => `*${name}${objectJosa(name)} ${quest.useAction}*`;
+
   // ── 공개 함수 ─────────────────────────────────────────
-  function detect(text) {
+  // wanted: 퀘스트에 필요해 기다리는 물건 이름. 사전에 없어도 아이템으로 알아본다.
+  function detect(text, wanted = []) {
     const sentences = splitSentences(text);
     const place = (text.match(PLACE_RE) || [])[1];
 
+    const items = findItems(sentences, place, wanted);
+    const quests = sentences.flatMap((scene, i) =>
+      [...findPromise(scene).map((quest) => ({ quest })), ...findGoals(scene, text, sentences[i + 1])].map((found) => ({ ...found, scene })));
+
+    // 전해 달라는 물건은 그 퀘스트와 한 묶음이다.
+    for (const { quest, given, scene } of quests) {
+      if (!quest.uses) continue;
+      let item = items.find((c) => !c.quest && isSameThing(c, quest.uses));
+      if (!item && given) items.push(item = { type: 'item', ...describeItem(given), scene });
+      if (item) Object.assign(item, { quest, action: deliverAction(item.name, quest) });
+    }
+
     const candidates = [
-      ...findItems(sentences, place),
+      ...items,
       ...sentences.flatMap(findClues),
-      ...sentences.flatMap((scene) =>
-        [...findPromise(scene), ...findGoals(scene)].map((quest) => ({ type: 'quest', key: quest.key, scene, quest }))),
+      ...quests.map(({ quest, scene }) => ({ type: 'quest', key: quest.key, scene, quest })),
     ];
+
+    // 같은 의뢰를 두 번 말하면 개수나 설명이 더 자세한 쪽을 앞세운다.
+    const detail = (c) => (c.type === 'quest' ? c.quest.total * 1000 + c.quest.goal.length : 0);
+    const best = (c) => candidates.filter((other) => other.key === c.key).reduce((a, b) => (detail(b) > detail(a) ? b : a));
 
     // 아이템에 딸린 퀘스트와 같은 목표가 따로 또 뜨지 않게 한다.
     const seen = new Set();
@@ -281,7 +456,14 @@ const SubQuestDetector = (() => {
       seen.add(c.key);
       if (c.quest) seen.add(c.quest.key);
       return true;
-    });
+    }).map((c) => (c.type === 'quest' ? best(c) : c));
+  }
+
+  // 유저가 "고블린 토벌 의뢰 맡을게"라고 한 말에서 퀘스트를 찾는다. 캐릭터의 말투와 상관없이 잡힌다.
+  function detectTaken(text) {
+    return splitSentences(text)
+      .filter((scene) => TAKE_RE.test(scene) && COMMISSION_RE.test(scene) && !REFUSE_RE.test(scene))
+      .flatMap((scene) => findGoals(scene, scene).map(({ quest }) => ({ type: 'quest', key: quest.key, scene, quest })));
   }
 
   // 퀘스트 완료 신호가 답장에 모두 나왔는지 본다. 확정은 유저가 한다.
@@ -299,7 +481,7 @@ const SubQuestDetector = (() => {
     };
   }
 
-  return { detect, isQuestDone, describeItem };
+  return { detect, detectTaken, isQuestDone, describeItem, isSameThing, deliverAction, withJosa };
 })();
 
 // 브라우저에서는 전역으로, node 테스트에서는 모듈로 쓴다.

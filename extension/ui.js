@@ -5,7 +5,7 @@ const createSubQuestUI = (actions) => {
   const TABS = ['퀘스트', '인벤토리', '칭호'];
   const QUEST_TYPES = ['메인', '서브', '약속', '수집'];
   const ICONS = {
-    열쇠: '🗝️', 편지: '✉️', 쪽지: '✉️', 사진: '🖼️', 일기장: '📔', 수첩: '📔', 마법서: '📖', 상자: '📦',
+    열쇠: '🗝️', 편지: '✉️', 쪽지: '✉️', 사진: '🖼️', 일기장: '📔', 수첩: '📔', 마법서: '📖', 상자: '📦', 소포: '📦', 의뢰서: '📜', 수령증: '🧾',
     시계: '🕰️', 회중시계: '🕰️', 반지: '💍', 목걸이: '📿', 팔찌: '📿', 꽃다발: '💐', 꽃: '🌹', 선물: '🎁',
     초콜릿: '🍫', 지도: '🗺️', 암호문: '📜', 부적: '📜', 약병: '🧪', 물약: '🧪', 손전등: '🔦',
     단검: '🗡️', 성검: '⚔️', 지팡이: '🪄', 수정구슬: '🔮',
@@ -67,6 +67,7 @@ const createSubQuestUI = (actions) => {
     progress { width: 100%; height: 6px; margin-top: 8px; accent-color: var(--gold); }
     summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 8px; width: fit-content; }
     .done { opacity: .65; }
+    .steps { list-style: none; margin-top: 8px; font-size: 13px; }
 
     .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .item { --rare: #8d8d97; display: flex; flex-direction: column; margin: 0; border-top: 3px solid var(--rare); }
@@ -193,20 +194,30 @@ const createSubQuestUI = (actions) => {
       button('받기', () => actions.accept(c.key), 'primary'),
       button('넘기기', () => actions.dismiss(c.key), 'quiet')));
 
+  // 배달 퀘스트는 물건을 받는 단계와 전하는 단계로 나눠 보여 준다.
+  const stepList = (q, needsItem) => h('ul', { class: 'steps' },
+    h('li', { class: needsItem ? '' : 'done' }, `${needsItem ? '○' : '✓'} ${q.source ? `${q.source}에서 ` : ''}${q.uses} 받기`),
+    h('li', { class: q.status === '완료' ? 'done' : '' },
+      `${q.status === '완료' ? '✓' : '○'} ${q.useAction.replace('건넨다', '건네기')}`));
+
   const questCard = (q) => {
     const done = q.status === '완료';
+    const needsItem = SubQuestState.needsItem(state, q);
+    const hint = needsItem ? `*${q.source ? `${q.source}에서 ` : ''}${SubQuestDetector.withJosa(q.uses)} 받는다*` : q.hint;
     return h('article', { class: `card ${q.ready ? 'found' : ''} ${done ? 'done' : ''}` },
       h('div', { class: 'row' },
         h('span', { class: 'type' }, q.type),
         h('strong', { class: 'grow' }, q.title),
         button('삭제', () => actions.removeQuest(q), 'quiet', `${q.title} 삭제`)),
       q.goal !== q.title && h('p', { class: 'muted' }, q.goal),
+      q.uses && stepList(q, needsItem),
       q.total > 1 && h('div', {},
         h('progress', { max: q.total, value: q.progress, 'aria-label': `${q.title} 진행도` }),
         h('p', { class: 'muted' }, `${q.progress} / ${q.total}`)),
       !done && q.hintKeywords.length > 0 && h('details', {},
         h('summary', {}, '힌트'),
-        h('p', { class: 'muted' }, `이런 말을 꺼내 보세요: ${q.hintKeywords.join(', ')}`)),
+        hint && h('p', { class: 'muted' }, `이렇게 이어가 보세요: ${hint}`),
+        h('p', { class: 'muted' }, `꺼내면 좋은 말: ${q.hintKeywords.join(', ')}`)),
       !done && q.ready && h('p', {}, '목표를 이룬 것 같아요. 완료할까요?'),
       !done && h('div', { class: 'actions' },
         button('완료하기', () => actions.complete(q.id), q.ready ? 'primary' : ''),
