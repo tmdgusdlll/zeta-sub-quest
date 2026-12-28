@@ -5,7 +5,7 @@
 //   dismissed       유저가 넘긴 후보의 key. 다시 묻지 않는다.
 //   seenCandidates  이미 센 단서의 key (같은 장면을 두 번 세지 않는다)
 const SubQuestState = (() => {
-  const { isSameThing, deliverAction, isApproved, isRejected } = typeof require === 'undefined' ? SubQuestDetector : require('./detector.js');
+  const { isSameThing, deliverAction, isReported, isApproved, isClosed, isRejected } = typeof require === 'undefined' ? SubQuestDetector : require('./detector.js');
   const DEFAULT_REWARDS = {
     메인: '이야기를 이끈 자', 서브: '곁길을 걷는 자', 약속: '약속을 지킨 사람', 수집: '단서 수집가',
   };
@@ -135,11 +135,12 @@ const SubQuestState = (() => {
   // 완료 신호가 나온 퀘스트를 완료 후보로 올린다. 확정은 유저가 한다.
   // 의뢰는 유저가 끝냈다고 말해도 보고로만 기억하고, 상대가 인정해야 완료 후보가 된다.
   function markReady(state, text, isQuestDone, said = '') {
+    const isOnly = state.quests.filter((q) => q.commission && q.status !== '완료').length === 1;
     const isDone = (q) => {
       const done = isQuestDone(`${said}\n${text}`, q);
       if (!q.commission) return done;
-      if (done) q.reported = true;
-      return !isRejected(text) && (isQuestDone(text, q) || Boolean(q.reported && isApproved(text, q)));
+      if (done || isReported(said, q, isOnly)) q.reported = true;
+      return !isRejected(text) && (isQuestDone(text, q) || isClosed(text, said, q, isOnly) || Boolean(q.reported && isApproved(text, q)));
     };
     const ready = state.quests.filter((q) => q.status !== '완료' && !q.ready && !needsItem(state, q) && isDone(q));
     for (const quest of ready) quest.ready = true;

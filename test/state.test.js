@@ -364,3 +364,65 @@ test('의뢰가 아닌 퀘스트는 내 행동만으로도 완료 후보가 된�
   take(state, KEY_LINE);
   assert.equal(S.markReady(state, '먼지 냄새가 났다.', isQuestDone, '*서재 문을 열었다*').length, 1);
 });
+
+const readyAfter = (ask, said, text) => {
+  const state = S.create();
+  take(state, ask);
+  return S.markReady(state, text, isQuestDone, said).length === 1;
+};
+const HERB_ASK = '약초 채집 의뢰가 있어요.';
+const HUNT_ASK = '고블린 토벌 의뢰가 있어요.';
+
+test('여러 말투의 보고를 알아듣는다', () => {
+  for (const [ask, said] of [
+    [HERB_ASK, '채집 완료했어'], [HERB_ASK, '은빛 이끼랑 달빛 풀 채집 완료했어'], [HERB_ASK, '약초 다 모아왔어'],
+    [HERB_ASK, '약초 가져왔어'], [HERB_ASK, '약초 구해왔어'], [HERB_ASK, '약초 다 캐왔어'], [HERB_ASK, '의뢰 완료했어'],
+    [HERB_ASK, '다 했어 확인해줘'], [HERB_ASK, '*약초를 건넨다*'], [HERB_ASK, '약초 여기 있어'],
+    [HUNT_ASK, '고블린 다 잡았어'], [HUNT_ASK, '고블린 해치웠어'], [HUNT_ASK, '고블린 처리했어'], [HUNT_ASK, '토벌 끝났어'],
+    [HUNT_ASK, '고블린을 전부 쓰러트렸어'], [HUNT_ASK, '고블린 죽였어'],
+  ]) assert.equal(readyAfter(ask, said, '잘하셨어요.'), true, said);
+  for (const said of ['안녕', '아직 다 못 했어', '약초 채집 완료하면 뭐 줘?', '편지 여기 있어', '약초는 어디 있어?']) {
+    assert.equal(readyAfter(HERB_ASK, said, '잘하셨어요.'), false, said);
+  }
+});
+
+test('여러 말투의 인정을 알아듣고, 돌려보내는 말은 거른다', () => {
+  for (const text of ['나쁘지 않네요.', '확인했습니다.', '의뢰 완료 도장을 찍었다.', '여기 보상 금화 열 닢이에요.', '정확하네요.',
+    '이상 없네요.', '좋네요.', '대단한데요?', '수고하셨어요. 아직 안 쉬셨죠?']) {
+    assert.equal(readyAfter(HERB_ASK, '채집 완료했어', text), true, text);
+  }
+  for (const text of ['장부를 확인했다.', '상태가 좋지 않네요.', '양이 모자라네요. 수고는 하셨어요.', '아직 안 끝났어요.', '벨페가 고개를 갸웃했다.']) {
+    assert.equal(readyAfter(HERB_ASK, '채집 완료했어', text), false, text);
+  }
+});
+
+test('의뢰가 여럿이면 말한 의뢰만 보고한 것으로 본다', () => {
+  const state = S.create();
+  take(state, HERB_ASK);
+  take(state, HUNT_ASK);
+  assert.equal(S.markReady(state, '잘하셨어요.', isQuestDone, '의뢰 완료했어').length, 0);
+  assert.deepEqual(S.markReady(state, '잘하셨어요.', isQuestDone, '고블린 다 잡았어').map((q) => q.title), ['고블린 처치하기']);
+});
+
+test('상대가 완료라고 못 박으면 보고를 못 알아들었어도 완료 후보가 된다', () => {
+  const REPLY = `*채집물을 접수대 위에 내려놓으며* 네, 완료예요.
+*벨페가 의뢰서에 '완료' 도장을 꾹 찍었다. 찍는 힘이 좀 셌는지, 도장 자국이 종이를 뚫을 기세로 선명하게 박혔다. 벨페가 의뢰서를 탁, 하고 접어 한쪽에 쌓아두었다.*
+보상금은 은화 여덟 닢이에요. *서랍에서 은화를 꺼내 접수대 위에 찰랑찰랑 늘어놓으며*
+*건너편에서 쾅, 하는 소리가 또 울렸다. "비켜라 이 자식아!" 하고 고함쳤다.*
+*은화를 톡톡 두드리며* 현이 씨, 다음은요?`;
+  assert.equal(readyAfter(HERB_ASK, '그럼 약초 모으기 의뢰는 완료된거지?', REPLY), true);
+  for (const text of [REPLY, '네, 완료예요.', '의뢰 완료됐습니다.', "의뢰서에 '완료' 도장을 찍었다."]) {
+    assert.equal(readyAfter(HERB_ASK, '응', text), true, text);
+  }
+  for (const text of ['의뢰가 완료되면 보상을 드릴게요.', '완료하셨어요?', '아직 완료된 게 아니에요.', '지난번 의뢰는 완료됐어요.', '보상금은 은화 여덟 닢이에요.']) {
+    assert.equal(readyAfter(HERB_ASK, '응', text), false, text);
+  }
+});
+
+test('의뢰가 여럿이면 상대가 완료라고 해도 대화에 이름이 나온 의뢰만 완료 후보가 된다', () => {
+  const state = S.create();
+  take(state, HERB_ASK);
+  take(state, HUNT_ASK);
+  assert.equal(S.markReady(state, '네, 완료예요.', isQuestDone, '응').length, 0);
+  assert.deepEqual(S.markReady(state, '네, 완료예요.', isQuestDone, '약초 의뢰는 된 거지?').map((q) => q.title), ['약초 모으기']);
+});

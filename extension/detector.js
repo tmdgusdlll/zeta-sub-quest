@@ -167,11 +167,22 @@ const SubQuestDetector = (() => {
   const FINISHED_RE = new RegExp('(토벌|처치|퇴치|소탕|사냥|배달|운반|호위|호송|채집|수집|조사|정리|청소)[을를]?\\s*(?:(?:의뢰|임무)[을를]?\\s*)?(?:다\\s*)?'
     + '(?:완료(?:했|됐|되었|(?=\\s*(?:[.!~*\\n]|$)))|마쳤|끝냈|끝났)', 'g');
 
+  // 유저가 일을 끝냈다고 보고하는 말
+  const REPORT_RE = /(?:완료|완수)(?:했|됐|되었|된|(?=\s*$))|끝냈|끝났|마쳤|마무리했|해냈|다\s*했|성공했|처리했|해결했|해치웠|잡았|잡아\s*왔|죽였|무찔렀|물리쳤|쓰러[뜨트]렸|(?:모아|구해|캐|찾아|채집해)\s*왔|다\s*(?:모았|구했|캤|찾았)/;
+  // 물건을 내보이는 말. 다른 물건일 수 있어 의뢰한 물건의 이름이 함께 나와야 한다.
+  const SHOW_RE = /가져\s*왔|가지고\s*왔|갖고\s*왔|들고\s*왔|여기\s*있|여기요|건넨다|건넸|건네며|내민다|내밀|제출|올려놓|내려놓|보여\s*(?:준다|줬)/;
+  const NOT_YET_RE = /아직|못|안\s|않|없|다면|으면|하면/;
+
   // 맡긴 사람이 일을 인정하는 말과, 아직 덜 됐다고 돌려보내는 말
-  const APPROVE_RE = new RegExp('잘\\s*(?:하셨|했|해냈|해내셨|해\\s*(?:주셨|줬))|수고|고생\\s*(?:했|하셨|많)|완벽|훌륭|대단하|상태[가도는]?\\s*(?:아주\\s*)?좋|딱\\s*맞'
-    + '|확인(?:됐|되었|\\s*(?:끝|완료))|완료(?:됐|되었|했|하셨|네|입니다|예요|\\s*처리)|합격|통과|고마워|고맙|감사'
-    + '|(?:보상|보수|사례금).*(?:여기|드릴|드려|드립|건넨|건넸|건네|받으)');
-  const REJECT_RE = /부족(?!함\s*없|하지\s*않)|모자라(?!지\s*않)|아직\s*(?:안|못|멀|남|덜|아니)|가짜|거짓말|다고(?:요)?\s*\?/;
+  const APPROVE_RE = new RegExp('잘\\s*(?:하셨|했|해냈|해내셨|해\\s*(?:주셨|줬)|가져오)|수고|고생\\s*(?:했|하셨|많)|완벽|훌륭|대단[하한해]|상태[가도는]?\\s*(?:아주\\s*)?좋|딱\\s*맞'
+    + '|좋(?:네|아요|습니다|군)|정확하|제대로|합격|통과|빠르시?네|역시|고마워|고맙|감사|도장|완료|완수'
+    + '|확인(?:했(?:습니다|어요?(?![가-힣]))|됐|되었|\\s*끝)|보상|보수|사례금');
+  // 보고가 없었어도 의뢰가 끝났다고 못 박는 말. 되묻는 말과 지난 의뢰 이야기는 뺀다.
+  const CLOSED_RE = /완료(?:예요|에요|이에요|입니다|네요|됐|되었|했|하셨|\s*처리)|완료['’"”]?\s*도장/;
+  const NOT_CLOSED_RE = /아까|지난|저번|이전|완료(?:됐|되었|했|하셨)(?!네)[가-힣]*\s*\?/;
+  // 부정어가 들어 있지만 인정하는 말
+  const PRAISE_RE = /나쁘지\s*않|(?:문제|이상|손색|흠잡을\s*데|부족함)[은이가도]?\s*없/;
+  const REJECT_RE = /부족(?!함[은이]?\s*없|하지\s*않)|모자라(?!지\s*않)|아직\s*(?:안\s*(?:됐|되|끝|모|찼)|못|멀었|남|덜|아니)|가짜|거짓말|다고(?:요)?\s*\?/;
 
   // ── 도우미 ────────────────────────────────────────────
   // 받침이 있으면 "을", 없으면 "를"
@@ -485,10 +496,26 @@ const SubQuestDetector = (() => {
     return signals.length > 0 && signals.every((signal) => new RegExp(signal).test(said));
   }
 
+  // 유저의 말이 이 의뢰를 끝냈다는 보고인지 본다.
+  // isOnly: 진행 중인 의뢰가 하나뿐이면 "의뢰 완료했어"처럼 이름을 빼도 그 의뢰로 본다.
+  function isReported(said, quest, isOnly) {
+    const [thing, done] = quest.uses ? [quest.uses.split(' ').pop()] : quest.doneSignals;
+    const named = Boolean(thing) && new RegExp(thing).test(said);
+    const reports = splitSentences(said).filter((s) => !NOT_YET_RE.test(s));
+    const sameWork = Boolean(done) && reports.some((s) => new RegExp(done).test(s.replace(FINISHED_RE, '$1했')));
+    return reports.some((s) => (REPORT_RE.test(s) && (named || sameWork || isOnly)) || (SHOW_RE.test(s) && named));
+  }
+
   // 유저가 보고한 의뢰를 답장이 인정하는지 본다. 배달은 물건을 받아 드는 것도 인정이다.
   function isApproved(text, quest) {
-    return splitSentences(text).some((s) => !NEGATIVE_RE.test(s) &&
+    return splitSentences(text).some((s) => PRAISE_RE.test(s) || !NEGATIVE_RE.test(s) &&
       (APPROVE_RE.test(s) || (Boolean(quest.uses) && s.includes(quest.uses.split(' ').pop()) && RECEIVED_RE.test(s))));
+  }
+  // 답장이 의뢰를 끝냈다고 못 박는지 본다. 어떤 의뢰인지는 오간 말에 나온 이름으로 가린다.
+  function isClosed(text, said, quest, isOnly) {
+    const thing = quest.uses ? quest.uses.split(' ').pop() : quest.doneSignals[0];
+    if (!isOnly && !(thing && new RegExp(thing).test(`${said}\n${text}`))) return false;
+    return (text.match(/[^.!?\n]+[.!?]*/g) || []).some((s) => CLOSED_RE.test(s) && !NOT_CLOSED_RE.test(s) && !NOT_YET_RE.test(s));
   }
   const isRejected = (text) => REJECT_RE.test(text);
 
@@ -501,7 +528,7 @@ const SubQuestDetector = (() => {
     };
   }
 
-  return { detect, detectTaken, isQuestDone, isApproved, isRejected, describeItem, isSameThing, deliverAction, withJosa };
+  return { detect, detectTaken, isQuestDone, isReported, isApproved, isClosed, isRejected, describeItem, isSameThing, deliverAction, withJosa };
 })();
 
 // 브라우저에서는 전역으로, node 테스트에서는 모듈로 쓴다.

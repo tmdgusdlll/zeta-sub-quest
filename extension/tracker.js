@@ -31,6 +31,10 @@ const createReplyTracker = () => {
     if (stable.length < fresh.length && ++waited < MAX_WAIT) return { replies: [], said: [], waiting: true };
     waited = 0;
     stable.forEach((text) => seen.add(text));
+    // 전에 한 말을 똑같이 다시 했을 수 있으니, 새 답장 바로 위가 유저의 말이면 함께 내보낸다.
+    const first = blocks.findIndex((b) => !b.user && stable.includes(b.text));
+    const asked = blocks[first - 1];
+    if (asked?.user && !said.includes(asked.text)) said.push(asked.text);
     const result = { replies: stable, said: stable.length ? said : [], waiting: stable.length < fresh.length };
     if (stable.length) said = [];
     return result;

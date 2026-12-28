@@ -74,3 +74,14 @@ test('유저가 한 말은 다음 답장과 함께 한 번만 나온다', () => 
   tracker.scan(next);
   assert.deepEqual(tracker.scan(next).said, []);
 });
+
+test('전에 한 말을 똑같이 다시 해도 새 답장과 함께 내보낸다', () => {
+  const tracker = createReplyTracker();
+  const old = [{ text: '완료했어', user: true }, { text: '네?', user: false }];
+  tracker.scan(old);
+  tracker.arm();
+  const now = [...old, { text: '완료했어', user: true }, { text: '잘하셨어요.', user: false }];
+  tracker.scan(now);
+  const { replies, said } = tracker.scan(now);
+  assert.deepEqual([replies, said], [['잘하셨어요.'], ['완료했어']]);
+});
