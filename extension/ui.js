@@ -214,13 +214,15 @@ const createSubQuestUI = (actions) => {
         !q.ready && q.total > 1 && button('+1', () => actions.advance(q.id), '', `${q.title} 진행도 올리기`)));
   };
 
-  const itemCard = (item) => h('article', { class: 'card item', 'data-rarity': item.rarity },
+  const itemCard = (item) => h('article', { class: `card item ${item.used ? 'done' : ''}`, 'data-rarity': item.rarity },
     h('span', { class: 'icon', 'aria-hidden': 'true' }, ICONS[item.kind] || '✨'),
-    h('span', { class: 'rarity' }, item.rarity),
+    h('div', { class: 'row' },
+      h('span', { class: 'rarity grow' }, item.rarity),
+      item.used && h('span', { class: 'type' }, '사용함')),
     h('strong', {}, item.name),
     h('p', { class: 'muted scene', title: item.scene }, item.scene || '직접 추가함'),
     h('div', { class: 'actions' },
-      button('사용하기', () => actions.use(item), 'primary', `${item.name} 사용하기`),
+      button('사용하기', () => actions.use(item), item.used ? '' : 'primary', `${item.name} 사용하기`),
       button('삭제', () => actions.removeItem(item), 'quiet', `${item.name} 삭제`)));
 
   const section = (title, cards) => (cards.length ? [h('h3', {}, title), ...cards] : []);

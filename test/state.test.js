@@ -131,3 +131,15 @@ test('다른 장소의 열쇠는 새 후보지만, 이미 받은 열쇠를 장�
   assert.deepEqual(receive(state, '창고 열쇠를 밀어 내밀었다.'), []);
   assert.deepEqual(receive(state, '지하실 열쇠를 건넸다.').map((c) => c.name), ['지하실 열쇠']);
 });
+
+test('퀘스트를 완료하면 그 퀘스트를 준 아이템만 사용함이 되고, 인벤토리에는 남는다', () => {
+  const state = S.create();
+  const { item, quest } = S.accept(state, receive(state, KEY_LINE)[0].key);
+  const letter = S.addItem(state, describeItem('편지'));
+  S.markReady(state, '서재 문이 열린다', isQuestDone);
+  assert.ok(!item.used);
+  S.complete(state, quest.id);
+  assert.equal(item.used, true);
+  assert.ok(!letter.used);
+  assert.equal(state.items.length, 2);
+});

@@ -55,7 +55,7 @@ const SubQuestState = (() => {
 
   function addItem(state, { key, type, quest, ...item }) {
     if (state.items.some((i) => i.id === key)) return null;
-    const added = { id: key, ...item, obtainedAt: Date.now() };
+    const added = { id: key, ...item, ...(quest && { questId: quest.key }), obtainedAt: Date.now() };
     state.items.push(added);
     if (!state.seenCandidates.includes(key)) state.seenCandidates.push(key);
     return added;
@@ -101,6 +101,8 @@ const SubQuestState = (() => {
     const quest = findQuest(state, id);
     if (!quest || quest.status === '완료') return null;
     Object.assign(quest, { status: '완료', ready: false, progress: quest.total });
+    // 이 퀘스트를 준 아이템은 제 몫을 다했다. 기록으로 남기고 표시만 한다.
+    for (const item of state.items) if (item.questId === id) item.used = true;
     const title = { title: quest.rewardTitle, quest: quest.title, at: Date.now() };
     state.titles.push(title);
     return title;
