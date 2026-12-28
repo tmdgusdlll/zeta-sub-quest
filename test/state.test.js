@@ -259,3 +259,108 @@ test('직접 추가한 퀘스트를 캐릭터가 설명하면 받아서 내용�
   assert.deepEqual([quest.type, quest.source, quest.uses, quest.status], ['메인', '약초원', '초본', '진행 중']);
   assert.deepEqual(receive(state, AGAIN), []);
 });
+
+const HUNT = '고블린 다섯 마리를 토벌해 주세요.';
+const SHEET = '벨페가 의뢰서를 건넸다.';
+const take = (state, text) => receive(state, text).map((c) => S.accept(state, c.key));
+
+test('의뢰 퀘스트를 완료하면 의뢰서도 사용함이 된다 (받는 순서는 상관없다)', () => {
+  for (const lines of [[HUNT, SHEET], [SHEET, HUNT], [`${HUNT} ${SHEET}`]]) {
+    const state = S.create();
+    lines.forEach((line) => take(state, line));
+    const [sheet] = state.items;
+    assert.ok(!sheet.used);
+    S.complete(state, state.quests[0].id);
+    assert.equal(sheet.used, true, lines.join(' / '));
+  }
+});
+
+test('의뢰서를 받았다고 배달할 물건을 받은 것은 아니다', () => {
+  const { state, quest } = withOrder();
+  take(state, SHEET);
+  assert.equal(S.needsItem(state, quest), true);
+  assert.deepEqual(S.markReady(state, '길드 약제실에 도착했다.', isQuestDone), []);
+});
+
+test('의뢰가 아닌 퀘스트를 완료해도 의뢰서는 그대로다', () => {
+  const state = S.create();
+  take(state, SHEET);
+  const [{ quest }] = take(state, KEY_LINE);
+  S.complete(state, quest.id);
+  assert.ok(!state.items.find((i) => i.kind === '의뢰서').used);
+});
+
+test('쓴 의뢰서가 있어도 다음 의뢰서를 받고, 하나만 골라 지울 수 있다', () => {
+  const state = S.create();
+  take(state, HUNT);
+  take(state, SHEET);
+  assert.deepEqual(receive(state, SHEET), []);
+  S.complete(state, state.quests[0].id);
+  take(state, '약초를 세 개만 모아다 주세요.');
+  take(state, SHEET);
+  assert.deepEqual(state.items.map((i) => Boolean(i.used)), [true, false]);
+  S.complete(state, state.quests[1].id);
+  assert.deepEqual(state.items.map((i) => Boolean(i.used)), [true, true]);
+  S.remove(state, 'items', state.items[1].id);
+  assert.equal(state.items.length, 1);
+});
+
+test('의뢰서를 한 번 넘겼어도 새 의뢰를 받으면 다시 받을 수 있다', () => {
+  const state = S.create();
+  S.dismiss(state, receive(state, SHEET)[0].key);
+  assert.deepEqual(receive(state, SHEET), []);
+  take(state, HUNT);
+  assert.equal(receive(state, SHEET).length, 1);
+});
+
+test('의뢰서가 묶인 퀘스트를 지우면 남은 의뢰와 다시 묶고, 되돌리면 원래대로 묶는다', () => {
+  const state = S.create();
+  take(state, '약초를 세 개만 모아다 주세요.');
+  take(state, HUNT);
+  take(state, SHEET);
+  const [herb, hunt] = state.quests;
+  assert.equal(state.items[0].orderId, hunt.id);
+  const undo = S.remove(state, 'quests', hunt.id);
+  assert.equal(state.items[0].orderId, herb.id);
+  undo();
+  assert.equal(state.items[0].orderId, hunt.id);
+});
+
+const REPORT = "약초를 모은다 '은빛 이끼'와 '달빛 풀'을 각각 열다섯 줌씩 채집 완료했어 확인해봐.";
+const herbQuest = () => {
+  const state = S.create();
+  const [{ quest }] = take(state, '약초 채집 의뢰가 있어요.');
+  return { state, quest, reply: (text, said) => S.markReady(state, text, isQuestDone, said).length };
+};
+
+test('의뢰는 내가 끝냈다고 해도 상대가 인정해야 완료 후보가 된다', () => {
+  const { reply, quest } = herbQuest();
+  assert.equal(reply('잘하셨어요.', '안녕'), 0); // 보고하기 전의 칭찬
+  assert.equal(reply('장부를 넘기던 손이 멈췄다.', REPORT), 0);
+  assert.equal(quest.reported, true);
+  assert.equal(reply('양이 조금 부족하네요. 수고는 하셨어요.', '여기'), 0);
+  assert.equal(reply('잘하셨어요!', '다시 가져왔어'), 1);
+});
+
+test('실제 제타 답장처럼 보고한 턴에 바로 인정하면 완료 후보가 된다', () => {
+  const { reply } = herbQuest();
+  assert.equal(reply('채집 자체는 까다롭지 않았지만, 양이 문제였다.\n현이가 내민 채집물을 받아 들고, 코를 가까이 대어 냄새를 맡았다.\n상태 좋네요. 양도 딱 맞고.', REPORT), 1);
+});
+
+test('되묻는 말은 인정이 아니고, 상대가 먼저 완료했다고 하면 보고가 없어도 된다', () => {
+  assert.equal(herbQuest().reply('약초 채집 완료했다고요?', REPORT), 0);
+  assert.equal(herbQuest().reply('약초 채집 완료했네요.', ''), 1);
+});
+
+test('아직이라고 미루면 다시 보고해야 한다', () => {
+  const { state, quest, reply } = herbQuest();
+  reply('수고하셨어요.', REPORT);
+  S.postpone(state, quest.id);
+  assert.equal(reply('고마워요.', ''), 0);
+});
+
+test('의뢰가 아닌 퀘스트는 내 행동만으로도 완료 후보가 된다', () => {
+  const state = S.create();
+  take(state, KEY_LINE);
+  assert.equal(S.markReady(state, '먼지 냄새가 났다.', isQuestDone, '*서재 문을 열었다*').length, 1);
+});

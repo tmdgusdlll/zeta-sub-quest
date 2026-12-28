@@ -90,11 +90,11 @@
   };
   const ui = createSubQuestUI(actions);
 
-  // 획득은 캐릭터 답장만 본다. 완료와 "의뢰 맡을게"는 유저가 방금 한 말도 함께 본다.
+  // 획득은 캐릭터 답장만 본다. 완료와 "의뢰 맡을게"는 유저가 방금 한 말도 함께 본다. 단, 의뢰 완료는 캐릭터가 인정해야 한다.
   function handleReply(text, said) {
     const { state } = current;
     const wanted = S.wantedItems(state);
-    const ready = S.markReady(state, `${said}\n${text}`, SubQuestDetector.isQuestDone);
+    const ready = S.markReady(state, text, SubQuestDetector.isQuestDone, said);
     const found = SubQuestDetector.detect(text, wanted);
     const candidates = S.addCandidates(state, [
       ...found,
@@ -103,7 +103,7 @@
       // 기다리던 물건은 유저가 "받는다"고 한 말로도 얻는다.
       ...SubQuestDetector.detect(said, wanted).filter((c) => c.type === 'item' && wanted.includes(c.kind)),
     ]);
-    if (!ready.length && !candidates.length) return;
+    // 알릴 것이 없어도 보고한 의뢰는 저장해 둔다.
     commit();
     for (const quest of ready) {
       ui.toast({

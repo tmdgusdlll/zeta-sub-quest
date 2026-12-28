@@ -5,11 +5,12 @@
 //   dismissed       유저가 넘긴 후보의 key. 다시 묻지 않는다.
 //   seenCandidates  이미 센 단서의 key (같은 장면을 두 번 세지 않는다)
 const SubQuestState = (() => {
-  const { isSameThing, deliverAction } = typeof require === 'undefined' ? SubQuestDetector : require('./detector.js');
+  const { isSameThing, deliverAction, isApproved, isRejected } = typeof require === 'undefined' ? SubQuestDetector : require('./detector.js');
   const DEFAULT_REWARDS = {
     메인: '이야기를 이끈 자', 서브: '곁길을 걷는 자', 약속: '약속을 지킨 사람', 수집: '단서 수집가',
   };
   const COLLECT_TOTAL = 3;
+  const ORDER_SHEET = '의뢰서';
 
   const create = (saved) => ({
     items: [], quests: [], titles: [], pending: [], dismissed: [], seenCandidates: [], ...saved,
@@ -30,14 +31,16 @@ const SubQuestState = (() => {
       return [...state.items, ...state.pending].some((i) => i.kind === c.kind);
     }
     if (state.dismissed.includes(c.key)) return true;
+    // 끝난 의뢰의 의뢰서는 새 의뢰서와 다른 물건이다.
+    const items = state.items.filter((i) => !(i.used && i.orderId));
     // "낡은 열쇠"를 안다면 그냥 "열쇠"는 같은 물건으로 본다.
     if (c.type === 'item') {
-      if (state.items.some((i) => i.id === c.key) || state.pending.some((p) => p.key === c.key)) return true;
+      if (items.some((i) => i.id === c.key) || state.pending.some((p) => p.key === c.key)) return true;
       // 창고 퀘스트가 이미 있다면 "창고 열쇠"도 가진 열쇠를 다르게 부른 것이다.
       const label = c.name.slice(0, -c.kind.length).trim();
       const samePlace = label && c.quest?.title.includes(label) && findQuest(state, c.quest.key);
       return Boolean(c.name === c.kind || samePlace) &&
-        [...state.items, ...state.pending].some((i) => i.kind === c.kind);
+        [...items, ...state.pending].some((i) => i.kind === c.kind);
     }
     const quest = findQuest(state, c.quest.key);
     if (c.type === 'clue') return state.seenCandidates.includes(c.key) || Boolean(quest && (quest.ready || quest.status === '완료'));
@@ -79,20 +82,25 @@ const SubQuestState = (() => {
     return added;
   }
 
-  // 전해 줄 물건과 퀘스트를 잇는다. 어느 쪽을 먼저 받아도 된다.
-  function linkDeliveries(state) {
+  // 전해 줄 물건과 의뢰서를 퀘스트와 잇는다. 어느 쪽을 먼저 받아도 된다.
+  function linkItems(state) {
     for (const quest of state.quests) {
       if (!needsItem(state, quest)) continue;
       const item = state.items.find((i) => !i.questId && isSameThing(i, quest.uses));
       if (item) Object.assign(item, { questId: quest.id, action: deliverAction(item.name, quest) });
     }
+    // 의뢰서는 배달할 물건과 헷갈리지 않게 orderId로 따로 잇는다.
+    // ponytail: 의뢰서에 적힌 내용은 모르므로 가장 최근 의뢰와 잇는다. 여러 의뢰를 함께 진행하면 틀릴 수 있다.
+    const sheet = state.items.find((i) => i.kind === ORDER_SHEET && !i.used && !i.questId && !findQuest(state, i.orderId));
+    const order = state.quests.findLast((q) => q.commission && q.status !== '완료' && !state.items.some((i) => i.orderId === q.id));
+    if (sheet && order) sheet.orderId = order.id;
   }
 
   function addItem(state, { key, type, quest, ...item }) {
     if (state.items.some((i) => i.id === key)) return null;
     const added = { id: key, ...item, ...(quest && { questId: quest.key }), obtainedAt: Date.now() };
     state.items.push(added);
-    linkDeliveries(state);
+    linkItems(state);
     return added;
   }
 
@@ -102,8 +110,10 @@ const SubQuestState = (() => {
     dropPending(state, key);
     const item = candidate.type === 'item' ? addItem(state, candidate) : null;
     const quest = candidate.quest ? pushQuest(state, candidate.quest) : null;
+    // 새 의뢰에는 새 의뢰서가 따라온다. 전에 넘겼더라도 다시 묻는다.
+    if (quest?.commission) state.dismissed = state.dismissed.filter((k) => !k.endsWith(ORDER_SHEET));
     if (candidate.type === 'clue') advance(state, candidate.quest.key);
-    linkDeliveries(state);
+    linkItems(state);
     return { item, quest };
   }
 
@@ -122,15 +132,22 @@ const SubQuestState = (() => {
     quest.ready = quest.progress === quest.total;
   }
 
-  // 답장에 완료 신호가 나온 퀘스트를 완료 후보로 올린다. 확정은 유저가 한다.
-  function markReady(state, text, isQuestDone) {
-    const ready = state.quests.filter((q) => q.status !== '완료' && !q.ready && !needsItem(state, q) && isQuestDone(text, q));
+  // 완료 신호가 나온 퀘스트를 완료 후보로 올린다. 확정은 유저가 한다.
+  // 의뢰는 유저가 끝냈다고 말해도 보고로만 기억하고, 상대가 인정해야 완료 후보가 된다.
+  function markReady(state, text, isQuestDone, said = '') {
+    const isDone = (q) => {
+      const done = isQuestDone(`${said}\n${text}`, q);
+      if (!q.commission) return done;
+      if (done) q.reported = true;
+      return !isRejected(text) && (isQuestDone(text, q) || Boolean(q.reported && isApproved(text, q)));
+    };
+    const ready = state.quests.filter((q) => q.status !== '완료' && !q.ready && !needsItem(state, q) && isDone(q));
     for (const quest of ready) quest.ready = true;
     return ready;
   }
 
   function postpone(state, id) {
-    findQuest(state, id).ready = false;
+    Object.assign(findQuest(state, id), { ready: false, reported: false });
   }
 
   function complete(state, id) {
@@ -138,7 +155,13 @@ const SubQuestState = (() => {
     if (!quest || quest.status === '완료') return null;
     Object.assign(quest, { status: '완료', ready: false, progress: quest.total });
     // 이 퀘스트를 준 아이템은 제 몫을 다했다. 기록으로 남기고 표시만 한다.
-    for (const item of state.items) if (item.questId === id) item.used = true;
+    for (const item of state.items) {
+      if (item.questId === id) item.used = true;
+      if (item.orderId === id) {
+        // 다음 의뢰서가 같은 이름으로 들어올 수 있게 id를 비켜 준다.
+        Object.assign(item, { used: true, id: `${item.id}|${state.titles.length}` });
+      }
+    }
     const title = { title: quest.rewardTitle, quest: quest.title, at: Date.now() };
     state.titles.push(title);
     return title;
@@ -148,7 +171,13 @@ const SubQuestState = (() => {
   function remove(state, list, id) {
     const index = state[list].findIndex((entry) => entry.id === id);
     const [removed] = state[list].splice(index, 1);
-    return () => state[list].splice(index, 0, removed);
+    // 퀘스트를 지우면 묶여 있던 의뢰서를 남은 의뢰와 다시 묶는다.
+    const sheet = state.items.find((i) => i.orderId === id && !i.used);
+    linkItems(state);
+    return () => {
+      state[list].splice(index, 0, removed);
+      if (sheet && !sheet.used) sheet.orderId = id;
+    };
   }
 
   const badgeCount = (state) => state.pending.length + state.quests.filter((q) => q.ready).length;

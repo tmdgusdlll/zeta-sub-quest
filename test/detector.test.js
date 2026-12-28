@@ -377,3 +377,23 @@ test('유저가 의뢰를 맡겠다고 하면 퀘스트로 잡고, 거절이나 
     assert.deepEqual(taken(text), [], text);
   }
 });
+
+test('지난 의뢰를 떠올리는 말은 의뢰가 아니다', () => {
+  for (const text of ['아까 배달 의뢰 때도 그랬다.', '고블린 토벌 의뢰 때도 그랬다.', '방금 토벌 의뢰가 들어왔어요.']) {
+    assert.deepEqual(detect(text), [], text);
+  }
+  assert.equal(detect('고블린 토벌 의뢰 때문에 불렀어요.').length, 1);
+});
+
+test('"채집 완료했어"처럼 말해도 완료로 본다', () => {
+  const doneBy = (ask, text) => isQuestDone(text, detect(ask).find((c) => c.quest).quest);
+  const HERB = '약초 채집 의뢰가 있어요.';
+  for (const text of ["약초를 모은다 '은빛 이끼'와 '달빛 풀'을 각각 열다섯 줌씩 채집 완료했어 확인해봐.",
+    '약초 채집을 마쳤어.', '약초 채집 의뢰 끝냈어.', '약초 채집 완료!']) {
+    assert.equal(doneBy(HERB, text), true, text);
+  }
+  assert.equal(doneBy('고블린 토벌 의뢰가 있어요.', '고블린 토벌 완료했어.'), true);
+  for (const text of ['약초를 모은다', '약초 채집 완료하면 알려 줘.', '약초 채집을 아직 못 끝냈어.', '약초 채집 완료 조건이 뭐야?']) {
+    assert.equal(doneBy(HERB, text), false, text);
+  }
+});

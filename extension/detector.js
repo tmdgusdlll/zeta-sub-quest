@@ -125,8 +125,8 @@ const SubQuestDetector = (() => {
   const COMMISSION_RE = /([가-힣_]+)\s+(토벌|처치|퇴치|소탕|사냥|조사|수색|배달|운반|호위|호송|채집|수집|정리|청소)\s*의뢰/;
   // "고블린 토벌이요", 보상 얘기와 함께 나온 "고블린 토벌."
   const JOB_RE = /([가-힣_]+)\s+(토벌|처치|퇴치|소탕|사냥|조사|수색|배달|운반|호위|호송|채집|수집)(이요|이에요|입니다|이네요)?[\s'’)]*$/;
-  const COMMISSION_OVER_RE = /끝났|끝난|끝냈|마쳤|완료|취소|거절|실패|없/;
-  const NOT_TARGET_RE = /(?:한|운|른|던|는|온|며|면서|어서|아서|더니|지만|는데|네요|어요)$|^(?:지금|혹시|다음|이번|첫|오늘|새|길드|긴급|특별|단순)$/;
+  const COMMISSION_OVER_RE = /끝났|끝난|끝냈|마쳤|완료|취소|거절|실패|없|의뢰\s*때(?!문)/;
+  const NOT_TARGET_RE = /(?:한|운|른|던|는|온|며|면서|어서|아서|더니|지만|는데|네요|어요)$|^(?:아까|방금|어제|저번|지난번|예전|그때|그|지금|혹시|다음|이번|첫|오늘|새|길드|긴급|특별|단순)$/;
   const NUMBERS = { 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10 };
   const COUNT = `(?<![가-힣\\d])((${oneOf(Object.keys(NUMBERS))}|[1-9]\\d?)\\s*(?:개|마리|송이|장|병|뿌리|포기|자루|권|닢|가지|묶음|다발))(?:만|정도|쯤|씩)?[을를]?(?![가-힣])`;
   const COUNT_RE = new RegExp(COUNT);
@@ -162,6 +162,16 @@ const SubQuestDetector = (() => {
       .replace(DO_RE, '$1해야 ')
       .replace(/오(?:시)?면\s*(?=돼|됩|되)/g, '오세요 ')
       .replace(/([가-힣])\s*(?:무리|떼)(?=[를을])/g, '$1'));
+
+  // "채집 완료했어", "토벌을 마쳤다"를 모두 "~했"으로 바꿔 완료 신호와 맞춘다.
+  const FINISHED_RE = new RegExp('(토벌|처치|퇴치|소탕|사냥|배달|운반|호위|호송|채집|수집|조사|정리|청소)[을를]?\\s*(?:(?:의뢰|임무)[을를]?\\s*)?(?:다\\s*)?'
+    + '(?:완료(?:했|됐|되었|(?=\\s*(?:[.!~*\\n]|$)))|마쳤|끝냈|끝났)', 'g');
+
+  // 맡긴 사람이 일을 인정하는 말과, 아직 덜 됐다고 돌려보내는 말
+  const APPROVE_RE = new RegExp('잘\\s*(?:하셨|했|해냈|해내셨|해\\s*(?:주셨|줬))|수고|고생\\s*(?:했|하셨|많)|완벽|훌륭|대단하|상태[가도는]?\\s*(?:아주\\s*)?좋|딱\\s*맞'
+    + '|확인(?:됐|되었|\\s*(?:끝|완료))|완료(?:됐|되었|했|하셨|네|입니다|예요|\\s*처리)|합격|통과|고마워|고맙|감사'
+    + '|(?:보상|보수|사례금).*(?:여기|드릴|드려|드립|건넨|건넸|건네|받으)');
+  const REJECT_RE = /부족(?!함\s*없|하지\s*않)|모자라(?!지\s*않)|아직\s*(?:안|못|멀|남|덜|아니)|가짜|거짓말|다고(?:요)?\s*\?/;
 
   // ── 도우미 ────────────────────────────────────────────
   // 받침이 있으면 "을", 없으면 "를"
@@ -352,6 +362,8 @@ const SubQuestDetector = (() => {
       // 긴 이름은 끝 단어로 줄여 부르는 일이 많다. 여러 개를 모을 때는 하나 얻은 것을 완료로 보지 않는다.
       doneSignals: delivered || [thing, done,
         ...(counted ? [`${HEAD}다\\s|모두|전부|마지막|${count[1]}`] : [])],
+      // 누군가 맡긴 일이라는 표시. 의뢰서와 묶을 때 쓴다.
+      commission: true,
       rewardTitle, ...(hint && { hint: `*${hint}*` }), ...(uses && { uses, useAction, source }),
     });
   };
@@ -469,8 +481,16 @@ const SubQuestDetector = (() => {
   // 퀘스트 완료 신호가 답장에 모두 나왔는지 본다. 확정은 유저가 한다.
   function isQuestDone(text, quest) {
     const signals = quest.doneSignals || [];
-    return signals.length > 0 && signals.every((signal) => new RegExp(signal).test(text));
+    const said = text.replace(FINISHED_RE, '$1했');
+    return signals.length > 0 && signals.every((signal) => new RegExp(signal).test(said));
   }
+
+  // 유저가 보고한 의뢰를 답장이 인정하는지 본다. 배달은 물건을 받아 드는 것도 인정이다.
+  function isApproved(text, quest) {
+    return splitSentences(text).some((s) => !NEGATIVE_RE.test(s) &&
+      (APPROVE_RE.test(s) || (Boolean(quest.uses) && s.includes(quest.uses.split(' ').pop()) && RECEIVED_RE.test(s))));
+  }
+  const isRejected = (text) => REJECT_RE.test(text);
 
   // 유저가 직접 적은 이름으로 아이템을 만든다. 사전에 없으면 '기타'로 둔다.
   function describeItem(name) {
@@ -481,7 +501,7 @@ const SubQuestDetector = (() => {
     };
   }
 
-  return { detect, detectTaken, isQuestDone, describeItem, isSameThing, deliverAction, withJosa };
+  return { detect, detectTaken, isQuestDone, isApproved, isRejected, describeItem, isSameThing, deliverAction, withJosa };
 })();
 
 // 브라우저에서는 전역으로, node 테스트에서는 모듈로 쓴다.
