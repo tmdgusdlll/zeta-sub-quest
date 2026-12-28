@@ -1,0 +1,72 @@
+// 제타 화면과 닿는 부분을 모두 모은 곳. 제타가 바뀌면 이 파일만 고친다.
+const SubQuestZeta = (() => {
+  const SELECTORS = {
+    room: '[data-chat-room]',
+    input: 'textarea:not([readonly]):not([disabled]), [contenteditable="true"]',
+    // 대화 내용이 아닌 영역
+    ignore: 'button, input, textarea, select, [contenteditable="true"], header, nav, footer, script, style, [role="dialog"], [data-keyboard-sticky-view]',
+  };
+  const ROOM_PATH = /^\/(?:[a-z]{2}(?:-[a-z]+)?\/)?rooms\/([^/]+)\/?$/i;
+
+  const isVisible = (el) => el.getClientRects().length > 0;
+  const roomElement = () => document.querySelector(SELECTORS.room);
+
+  // 대화방이 아니면 null. 데모 페이지는 <html data-sub-quest-room>으로 방을 알려 준다.
+  const roomId = () =>
+    location.pathname.match(ROOM_PATH)?.[1] || document.documentElement.dataset.subQuestRoom || null;
+
+  // 말풍선의 클래스 이름에 기대지 않고 위치로 유저를 구분한다: 오른쪽에 붙어 있으면 유저다.
+  function isRightAligned(rect, room) {
+    const left = rect.left - room.left;
+    const right = room.right - rect.right;
+    return left > right + 24 && right < room.width * 0.25;
+  }
+
+  // 대화방의 글을 위에서 아래 순서로 읽는다: [{ text, user }]
+  function readBlocks() {
+    const room = roomElement();
+    if (!room) return [];
+    const blocks = new Map();
+    const walker = document.createTreeWalker(room, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (!node.data.trim() || node.parentElement.closest(SELECTORS.ignore)) continue;
+      let block = node.parentElement;
+      while (block !== room && getComputedStyle(block).display.startsWith('inline')) block = block.parentElement;
+      if (!blocks.has(block)) blocks.set(block, []);
+      blocks.get(block).push(node);
+    }
+    const roomRect = room.getBoundingClientRect();
+    return [...blocks].filter(([block]) => isVisible(block)).map(([block, nodes]) => {
+      const range = document.createRange();
+      range.setStartBefore(nodes[0]);
+      range.setEndAfter(nodes[nodes.length - 1]);
+      const textRect = range.getBoundingClientRect();
+      return {
+        text: nodes.map((n) => n.data).join('').trim(),
+        user: isRightAligned(block.getBoundingClientRect(), roomRect) || isRightAligned(textRect, roomRect),
+        top: textRect.top,
+      };
+    }).sort((a, b) => a.top - b.top);
+  }
+
+  // 입력창에 문장을 넣고 포커스를 준다. 쓰던 글이 있으면 뒤에 붙인다.
+  function fillInput(text) {
+    const input = [...(roomElement() || document).querySelectorAll(SELECTORS.input)].filter(isVisible).pop();
+    if (!input) return false;
+    input.focus();
+    if (input.isContentEditable) {
+      getSelection().selectAllChildren(input);
+      getSelection().collapseToEnd();
+      return document.execCommand('insertText', false, input.textContent.trim() ? ` ${text}` : text);
+    }
+    const value = input.value.trim() ? `${input.value.trimEnd()} ${text}` : text;
+    // React가 값 변화를 알아채도록 기본 setter로 넣고 input 이벤트를 낸다.
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.setSelectionRange(value.length, value.length);
+    return true;
+  }
+
+  return { roomId, readBlocks, fillInput };
+})();
