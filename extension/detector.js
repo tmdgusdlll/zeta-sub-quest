@@ -143,6 +143,9 @@ const SubQuestDetector = (() => {
     return `*${template.replace('{n}', name)}*`;
   };
 
+  const rarityOf = (name, kind) =>
+    LEGENDARY.some((word) => name.startsWith(`${word} `)) ? '전설' : ITEMS[kind]?.rarity || '일반';
+
   // ── 종류별 감지 ───────────────────────────────────────
   const findItems = (sentences, place) => {
     const mentions = sentences.map((s) => [...s.matchAll(ITEM_RE)].map((m) => ({
@@ -159,11 +162,10 @@ const SubQuestDetector = (() => {
         // 같은 답장 안에서 가장 자세히 부른 이름을 쓴다.
         const name = mentions.flat().filter((m) => m.kind === kind)
           .reduce((best, m) => (m.name.length > best.length ? m.name : best), kind);
-        const legendary = LEGENDARY.some((word) => name.startsWith(`${word} `));
         const quest = itemQuest(kind, place);
         found.set(kind, {
           type: 'item', key: `item:${name}`, name, kind,
-          rarity: legendary ? '전설' : ITEMS[kind].rarity || '일반',
+          rarity: rarityOf(name, kind),
           scene, action: itemAction(kind, name, place), ...(quest && { quest }),
         });
       }
@@ -268,7 +270,16 @@ const SubQuestDetector = (() => {
     return signals.length > 0 && signals.every((signal) => new RegExp(signal).test(text));
   }
 
-  return { detect, isQuestDone };
+  // 유저가 직접 적은 이름으로 아이템을 만든다. 사전에 없으면 '기타'로 둔다.
+  function describeItem(name) {
+    const kind = Object.keys(ITEMS).sort((a, b) => b.length - a.length).find((k) => name.endsWith(k));
+    return {
+      key: `item:${name}`, name, kind: kind || '기타', rarity: rarityOf(name, kind),
+      action: kind ? itemAction(kind, name) : `*${name}${objectJosa(name)} 꺼내 보여준다*`,
+    };
+  }
+
+  return { detect, isQuestDone, describeItem };
 })();
 
 // 브라우저에서는 전역으로, node 테스트에서는 모듈로 쓴다.

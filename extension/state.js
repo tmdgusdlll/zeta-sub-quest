@@ -1,0 +1,120 @@
+// 대화방 하나의 상태와 규칙. 화면도 저장소도 모른다.
+//
+// State { items, quests, titles, pending, seenCandidates }
+//   pending         유저가 아직 받지 않은 후보
+//   seenCandidates  한 번이라도 뜬 후보의 key (중복 억제)
+const SubQuestState = (() => {
+  const DEFAULT_REWARDS = {
+    메인: '이야기를 이끈 자', 서브: '곁길을 걷는 자', 약속: '약속을 지킨 사람', 수집: '단서 수집가',
+  };
+  const COLLECT_TOTAL = 3;
+
+  const create = (saved) => ({
+    items: [], quests: [], titles: [], pending: [], seenCandidates: [], ...saved,
+  });
+  const findQuest = (state, id) => state.quests.find((q) => q.id === id);
+
+  function isKnown(state, c) {
+    if (state.seenCandidates.includes(c.key)) return true;
+    // "낡은 열쇠"를 안다면 그냥 "열쇠"는 같은 물건으로 본다.
+    if (c.type === 'item') {
+      return c.name === c.kind && [...state.items, ...state.pending].some((i) => i.kind === c.kind);
+    }
+    const quest = findQuest(state, c.quest.key);
+    if (c.type === 'clue') return Boolean(quest && (quest.ready || quest.status === '완료'));
+    return Boolean(quest) || state.pending.some((p) => p.quest?.key === c.quest.key);
+  }
+
+  // 처음 보는 후보만 쌓고, 새로 쌓인 후보를 돌려준다.
+  function addCandidates(state, candidates) {
+    return candidates
+      // 단서는 장면이 다르면 새 단서다.
+      .map((c) => (c.type === 'clue' ? { ...c, key: `${c.key}|${c.scene}` } : c))
+      .filter((c) => {
+        if (isKnown(state, c)) return false;
+        state.seenCandidates.push(c.key);
+        state.pending.push(c);
+        return true;
+      });
+  }
+
+  function dismiss(state, key) {
+    state.pending = state.pending.filter((c) => c.key !== key);
+  }
+
+  function pushQuest(state, { key, ...quest }) {
+    if (findQuest(state, key)) return null;
+    const added = { id: key, ...quest, progress: 0, status: '진행 중', ready: false };
+    state.quests.push(added);
+    return added;
+  }
+
+  function addItem(state, { key, type, quest, ...item }) {
+    if (state.items.some((i) => i.id === key)) return null;
+    const added = { id: key, ...item, obtainedAt: Date.now() };
+    state.items.push(added);
+    if (!state.seenCandidates.includes(key)) state.seenCandidates.push(key);
+    return added;
+  }
+
+  function accept(state, key) {
+    const candidate = state.pending.find((c) => c.key === key);
+    if (!candidate) return {};
+    dismiss(state, key);
+    const item = candidate.type === 'item' ? addItem(state, candidate) : null;
+    const quest = candidate.quest ? pushQuest(state, candidate.quest) : null;
+    if (candidate.type === 'clue') advance(state, candidate.quest.key);
+    return { item, quest };
+  }
+
+  function addQuest(state, { title, type }) {
+    return pushQuest(state, {
+      key: `quest:${title}`, title, type, goal: title,
+      total: type === '수집' ? COLLECT_TOTAL : 1,
+      hintKeywords: title.split(/\s+/), doneSignals: [], rewardTitle: DEFAULT_REWARDS[type],
+    });
+  }
+
+  function advance(state, id) {
+    const quest = findQuest(state, id);
+    if (!quest || quest.status === '완료') return;
+    quest.progress = Math.min(quest.progress + 1, quest.total);
+    quest.ready = quest.progress === quest.total;
+  }
+
+  // 답장에 완료 신호가 나온 퀘스트를 완료 후보로 올린다. 확정은 유저가 한다.
+  function markReady(state, text, isQuestDone) {
+    const ready = state.quests.filter((q) => q.status !== '완료' && !q.ready && isQuestDone(text, q));
+    for (const quest of ready) quest.ready = true;
+    return ready;
+  }
+
+  function postpone(state, id) {
+    findQuest(state, id).ready = false;
+  }
+
+  function complete(state, id) {
+    const quest = findQuest(state, id);
+    if (!quest || quest.status === '완료') return null;
+    Object.assign(quest, { status: '완료', ready: false, progress: quest.total });
+    const title = { title: quest.rewardTitle, quest: quest.title, at: Date.now() };
+    state.titles.push(title);
+    return title;
+  }
+
+  // 지우고, 원래 자리로 되돌리는 함수를 돌려준다.
+  function remove(state, list, id) {
+    const index = state[list].findIndex((entry) => entry.id === id);
+    const [removed] = state[list].splice(index, 1);
+    return () => state[list].splice(index, 0, removed);
+  }
+
+  const badgeCount = (state) => state.pending.length + state.quests.filter((q) => q.ready).length;
+
+  return {
+    create, addCandidates, dismiss, accept, addItem, addQuest, advance,
+    markReady, postpone, complete, remove, badgeCount,
+  };
+})();
+
+if (typeof module !== 'undefined') module.exports = SubQuestState;

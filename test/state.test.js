@@ -1,0 +1,126 @@
+// 대화방 상태 테스트. 실행: node --test
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { detect, isQuestDone, describeItem } = require('../extension/detector.js');
+const S = require('../extension/state.js');
+
+const KEY_LINE = '*서재 쪽을 돌아보며* 이 낡은 열쇠, 네가 갖고 있어.';
+const receive = (state, text) => S.addCandidates(state, detect(text));
+
+test('열쇠 시나리오: 획득 → 퀘스트 생성 → 완료 후보 → 칭호', () => {
+  const state = S.create();
+  const [candidate] = receive(state, KEY_LINE);
+  assert.equal(S.badgeCount(state), 1);
+
+  const { item, quest } = S.accept(state, candidate.key);
+  assert.equal(item.name, '낡은 열쇠');
+  assert.ok(item.obtainedAt);
+  assert.equal(quest.title, '잠긴 서재 열기');
+  assert.equal(quest.status, '진행 중');
+  assert.equal(state.pending.length, 0);
+
+  const ready = S.markReady(state, '*끼익, 서재 문이 열린다*', isQuestDone);
+  assert.deepEqual(ready.map((q) => q.title), ['잠긴 서재 열기']);
+  assert.equal(quest.status, '진행 중');
+  assert.equal(S.badgeCount(state), 1);
+
+  S.complete(state, quest.id);
+  assert.equal(quest.status, '완료');
+  assert.deepEqual(state.titles.map((t) => t.title), ['서재의 비밀을 연 자']);
+  assert.equal(S.badgeCount(state), 0);
+});
+
+test('같은 후보는 다른 답장에 또 나와도 다시 뜨지 않는다', () => {
+  const state = S.create();
+  receive(state, KEY_LINE);
+  assert.deepEqual(receive(state, KEY_LINE), []);
+  S.dismiss(state, state.pending[0].key);
+  assert.deepEqual(receive(state, KEY_LINE), []);
+  assert.equal(state.items.length, 0);
+});
+
+test('이미 아는 아이템을 짧게 부르면 새 후보로 보지 않는다', () => {
+  const state = S.create();
+  receive(state, KEY_LINE);
+  assert.deepEqual(receive(state, '이 열쇠 받아.'), []);
+  assert.equal(receive(state, '녹슨 열쇠 받아.').length, 1);
+});
+
+test('이미 있는 퀘스트와 같은 목표는 후보로 뜨지 않는다', () => {
+  const state = S.create();
+  S.accept(state, receive(state, KEY_LINE)[0].key);
+  assert.deepEqual(receive(state, '서재 문을 열어야 해.'), []);
+});
+
+test('단서는 확정할 때마다 진행도가 오르고, 다 모으면 완료 후보가 된다', () => {
+  const state = S.create();
+  const lines = ['바닥에서 편지 조각을 발견했다.', '책 사이에서 편지 조각을 찾았다.', '난로 옆에서 편지 조각을 주웠다.'];
+  for (const line of lines) S.accept(state, receive(state, line)[0].key);
+  const [quest] = state.quests;
+  assert.equal(state.quests.length, 1);
+  assert.equal(quest.progress, 3);
+  assert.equal(quest.ready, true);
+  assert.equal(S.badgeCount(state), 1);
+  assert.deepEqual(receive(state, '창가에서 편지 조각을 발견했다.'), []);
+});
+
+test('같은 장면의 단서를 두 번 세지 않는다', () => {
+  const state = S.create();
+  assert.equal(receive(state, '바닥에서 편지 조각을 발견했다.').length, 1);
+  assert.deepEqual(receive(state, '바닥에서 편지 조각을 발견했다.'), []);
+});
+
+test('완료 후보를 미루면 진행 중으로 남고, 다음 신호에 다시 뜬다', () => {
+  const state = S.create();
+  const { quest } = S.accept(state, receive(state, KEY_LINE)[0].key);
+  S.markReady(state, '서재 문이 열린다', isQuestDone);
+  assert.deepEqual(S.markReady(state, '서재 문이 열린다', isQuestDone), []);
+  S.postpone(state, quest.id);
+  assert.equal(quest.ready, false);
+  assert.equal(S.markReady(state, '서재 문이 열린다', isQuestDone).length, 1);
+});
+
+test('수동으로 아이템과 퀘스트를 추가하고 바로 완료할 수 있다', () => {
+  const state = S.create();
+  assert.equal(S.addItem(state, describeItem('녹슨 열쇠')).action, '*녹슨 열쇠로 문을 연다*');
+  assert.equal(S.addItem(state, describeItem('녹슨 열쇠')), null);
+
+  const quest = S.addQuest(state, { title: '범인 밝히기', type: '메인' });
+  assert.equal(quest.total, 1);
+  assert.equal(S.addQuest(state, { title: '범인 밝히기', type: '메인' }), null);
+  S.complete(state, quest.id);
+  assert.equal(quest.progress, 1);
+  assert.equal(state.titles.length, 1);
+});
+
+test('두 번 완료해도 칭호는 하나다', () => {
+  const state = S.create();
+  const quest = S.addQuest(state, { title: '범인 밝히기', type: '메인' });
+  S.complete(state, quest.id);
+  assert.equal(S.complete(state, quest.id), null);
+  assert.equal(state.titles.length, 1);
+});
+
+test('삭제한 것은 되돌릴 수 있다', () => {
+  const state = S.create();
+  S.addItem(state, describeItem('편지'));
+  S.addItem(state, describeItem('반지'));
+  const undo = S.remove(state, 'items', 'item:편지');
+  assert.deepEqual(state.items.map((i) => i.name), ['반지']);
+  undo();
+  assert.deepEqual(state.items.map((i) => i.name), ['편지', '반지']);
+});
+
+test('저장했다 불러와도 그대로이고, 저장된 값이 없으면 빈 상태다', () => {
+  const state = S.create();
+  receive(state, KEY_LINE);
+  assert.deepEqual(S.create(JSON.parse(JSON.stringify(state))), state);
+  assert.deepEqual(S.create(undefined).items, []);
+});
+
+test('사전에 없는 이름도 설명을 만든다', () => {
+  assert.deepEqual(describeItem('우산'), {
+    key: 'item:우산', name: '우산', kind: '기타', rarity: '일반', action: '*우산을 꺼내 보여준다*',
+  });
+  assert.equal(describeItem('전설의 목걸이').rarity, '전설');
+});
