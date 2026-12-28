@@ -6,6 +6,7 @@ const createReplyTracker = () => {
   let armed = false;
   let previous = new Set();
   let waited = 0;
+  let said = []; // 다음 답장과 함께 내보낼 유저의 말
 
   // blocks: 위에서 아래 순서의 [{ text, user }]
   function scan(blocks) {
@@ -20,16 +21,19 @@ const createReplyTracker = () => {
       }
       // 아래에 아는 글이 더 많으면 스크롤로 불러온 옛 대화다.
       const isOld = above < totalKnown - above;
+      if (armed && user && !isOld) said.push(text);
       if (!armed || user || isOld) seen.add(text);
       else fresh.push(text);
     });
 
     const stable = fresh.filter((text) => previous.has(text));
     previous = new Set(fresh);
-    if (stable.length < fresh.length && ++waited < MAX_WAIT) return { replies: [], waiting: true };
+    if (stable.length < fresh.length && ++waited < MAX_WAIT) return { replies: [], said: [], waiting: true };
     waited = 0;
     stable.forEach((text) => seen.add(text));
-    return { replies: stable, waiting: stable.length < fresh.length };
+    const result = { replies: stable, said: stable.length ? said : [], waiting: stable.length < fresh.length };
+    if (stable.length) said = [];
+    return result;
   }
 
   // 유저가 화면을 조작하기 전에 보이는 글은 모두 지난 대화로 친다.

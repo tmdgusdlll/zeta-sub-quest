@@ -21,10 +21,10 @@ test('대화방을 열 때 이미 있던 메시지는 새 답장이 아니다', 
 
 test('새 답장은 글자가 더 바뀌지 않을 때 한 번만 나온다', () => {
   const tracker = started(bot('a'));
-  assert.deepEqual(tracker.scan([bot('a'), bot('이 열')]), { replies: [], waiting: true });
-  assert.deepEqual(tracker.scan([bot('a'), bot('이 열쇠 받아')]), { replies: [], waiting: true });
-  assert.deepEqual(tracker.scan([bot('a'), bot('이 열쇠 받아')]), { replies: ['이 열쇠 받아'], waiting: false });
-  assert.deepEqual(tracker.scan([bot('a'), bot('이 열쇠 받아')]), { replies: [], waiting: false });
+  assert.deepEqual(tracker.scan([bot('a'), bot('이 열')]), { replies: [], said: [], waiting: true });
+  assert.deepEqual(tracker.scan([bot('a'), bot('이 열쇠 받아')]), { replies: [], said: [], waiting: true });
+  assert.deepEqual(tracker.scan([bot('a'), bot('이 열쇠 받아')]), { replies: ['이 열쇠 받아'], said: [], waiting: false });
+  assert.deepEqual(tracker.scan([bot('a'), bot('이 열쇠 받아')]), { replies: [], said: [], waiting: false });
 });
 
 test('지문과 대사가 나뉜 답장은 함께 나온다', () => {
@@ -60,4 +60,17 @@ test('계속 바뀌는 글자가 있어도 답장을 무한정 기다리지 않�
   const replies = [];
   for (let i = 0; i < 30; i++) replies.push(...tracker.scan([bot('a'), bot('새 답장'), bot(`광고 ${i}초`)]).replies);
   assert.deepEqual(replies, ['새 답장']);
+});
+
+test('유저가 한 말은 다음 답장과 함께 한 번만 나온다', () => {
+  const tracker = started(bot('a'));
+  const sent = [bot('a'), user('문이 열렸다')];
+  assert.deepEqual(tracker.scan(sent).said, []);
+  const blocks = [...sent, bot('어두워요')];
+  tracker.scan(blocks);
+  const result = tracker.scan(blocks);
+  assert.deepEqual([result.replies, result.said], [['어두워요'], ['문이 열렸다']]);
+  const next = [...blocks, bot('조심해요')];
+  tracker.scan(next);
+  assert.deepEqual(tracker.scan(next).said, []);
 });

@@ -124,3 +124,10 @@ test('사전에 없는 이름도 설명을 만든다', () => {
   });
   assert.equal(describeItem('전설의 목걸이').rarity, '전설');
 });
+
+test('다른 장소의 열쇠는 새 후보지만, 이미 받은 열쇠를 장소로 부르면 아니다', () => {
+  const state = S.create();
+  S.accept(state, receive(state, '녹슨 열쇠를 건넸다. 창고 열어 보세요.')[0].key);
+  assert.deepEqual(receive(state, '창고 열쇠를 밀어 내밀었다.'), []);
+  assert.deepEqual(receive(state, '지하실 열쇠를 건넸다.').map((c) => c.name), ['지하실 열쇠']);
+});

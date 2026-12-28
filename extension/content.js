@@ -87,9 +87,10 @@
   };
   const ui = createSubQuestUI(actions);
 
-  function handleReply(text) {
+  // 획득은 캐릭터 답장만, 완료는 유저가 방금 한 말까지 함께 본다.
+  function handleReply(text, said) {
     const { state } = current;
-    const ready = S.markReady(state, text, SubQuestDetector.isQuestDone);
+    const ready = S.markReady(state, `${said}\n${text}`, SubQuestDetector.isQuestDone);
     const candidates = S.addCandidates(state, SubQuestDetector.detect(text));
     if (!ready.length && !candidates.length) return;
     commit();
@@ -127,8 +128,8 @@
 
   function onBlocks(blocks) {
     if (!current || SubQuestZeta.roomId() !== current.id) return;
-    const { replies, waiting } = current.tracker.scan(blocks);
-    if (replies.length) handleReply(replies.join('\n'));
+    const { replies, said, waiting } = current.tracker.scan(blocks);
+    if (replies.length) handleReply(replies.join('\n'), said.join('\n'));
     if (waiting) scheduleScan();
   }
 

@@ -169,3 +169,54 @@ test('약속 제목은 무엇을 하러 가는지 담고, "두고 보자"는 약
   assert.deepEqual(questTitles('다음에 영화 보러 가자.'), ['다음에 영화 보러 가기']);
   assert.deepEqual(questTitles('나중에 두고 보자.'), []);
 });
+
+test('실제 제타 답장: 꺼내서 앞에 펼쳐놓은 장부를 잡는다', () => {
+  const text = '벨페가 접수대 아래에서 두꺼운 가죽 장부를 꺼내 탁, 하고 현이 앞에 펼쳐놓았다. 오늘 올라온 의뢰 목록이 빼곡히 적혀 있었다.';
+  const [item, ...rest] = detect(text);
+  assert.equal(rest.length, 0);
+  assert.equal(item.name, '두꺼운 가죽 장부');
+  assert.equal(item.action, '*두꺼운 가죽 장부를 꺼내 보여준다*');
+});
+
+test('사전에 없는 물건도 직접 건네면 잡는다', () => {
+  assert.deepEqual(itemNames('멜피나가 통행증을 내밀었다.'), ['통행증']);
+  assert.deepEqual(itemNames('그녀는 네 손에 목도리를 쥐여주었다.'), ['목도리']);
+  assert.equal(detect('낡은 통행증을 건넸다.')[0].name, '낡은 통행증');
+});
+
+test('물건이 아닌 것을 건네거나, 달라고 하는 말은 획득이 아니다', () => {
+  const cases = ['그가 손을 내밀었다.', '손바닥을 내밀었다.', '짧은 인사를 건넸다.', '농담을 건네며 웃었다.',
+    '그 장부 좀 건네줄래?', '편지를 건네주세요.', '그 편지를 건네줘.'];
+  for (const text of cases) assert.deepEqual(itemNames(text), [], text);
+});
+
+test('존댓말로 건네도 잡는다', () => {
+  const cases = [['이 편지 받으세요.', '편지'], ['반지를 챙기세요.', '반지'], ['이 지도를 드릴게요.', '지도']];
+  for (const [text, name] of cases) assert.deepEqual(itemNames(text), [name], text);
+});
+
+test('존댓말 약속과 토벌 의뢰를 잡는다', () => {
+  assert.deepEqual(questTitles('내일 광장에서 만나요.'), ['내일 광장에서 만나기']);
+  assert.deepEqual(questTitles('내일 축제에 같이 가요.'), ['내일 축제 가기']);
+  assert.deepEqual(questTitles('내일 봐요.'), ['내일 다시 만나기']);
+  assert.deepEqual(questTitles('고블린을 토벌해야 해요.'), ['고블린 처치하기']);
+  assert.deepEqual(questTitles('마수를 처치해 주세요.'), ['마수 처치하기']);
+});
+
+test('이어지는 표현의 열림도 완료 신호로 본다', () => {
+  const quest = detect('은빛 열쇠를 내밀었다. 지하실은 어두워요.')[0].quest;
+  for (const text of ['문이 열리고 지하실로 이어지는 계단이 드러났다.', '지하실 문이 열리며 먼지가 날렸다.', '지하실 문을 열고 들어간다.']) {
+    assert.equal(isQuestDone(text, quest), true, text);
+  }
+  for (const text of ['지하실 문이 열리지 않는다.', '지하실 문이 열려야 해.', '지하실 문을 열고 싶어.']) {
+    assert.equal(isQuestDone(text, quest), false, text);
+  }
+});
+
+test('장소가 붙은 열쇠는 그 장소의 열쇠다', () => {
+  const [item] = detect('창고는 끝났네요. 벨페가 지하실 열쇠를 건넸다.');
+  assert.equal(item.name, '지하실 열쇠');
+  assert.equal(item.quest.title, '잠긴 지하실 열기');
+  assert.equal(item.action, '*지하실 열쇠로 문을 연다*');
+  assert.deepEqual(itemNames('벨페가 열쇠를 건넸다. 지하실 열쇠예요.'), ['지하실 열쇠']);
+});

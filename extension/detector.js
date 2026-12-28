@@ -16,6 +16,7 @@ const SubQuestDetector = (() => {
   const ITEMS_BY_GENRE = {
     common: {
       편지: {}, 사진: {}, 일기장: {}, 수첩: {}, 쪽지: {}, 상자: {}, 손수건: {},
+      책: {}, 장부: {}, 서류: {}, 계약서: {}, 의뢰서: {}, 동전: {}, 금화: {},
       시계: {}, 회중시계: { rarity: '희귀' },
       열쇠: { rarity: '희귀' },
     },
@@ -39,7 +40,7 @@ const SubQuestDetector = (() => {
 
   const LEGENDARY = ['전설의', '고대의', '고대', '봉인된', '저주받은'];
   const MODIFIERS = [
-    ...LEGENDARY, '낡은', '오래된', '작은', '커다란', '녹슨', '찢어진', '빛바랜', '접힌',
+    ...LEGENDARY, '낡은', '오래된', '두꺼운', '묵직한', '가죽', '작은', '커다란', '녹슨', '찢어진', '빛바랜', '접힌',
     '빛나는', '수상한', '이상한', '신비한', '비밀', '마법의', '붉은', '푸른', '검은', '하얀',
     '은빛', '금빛', '황금', '은', '금',
   ];
@@ -58,20 +59,26 @@ const SubQuestDetector = (() => {
   const NOUN = oneOf(Object.keys(ITEMS));
   const CLUE = '단서|흔적|조각|기록';
 
+  // "지하실 열쇠"처럼 장소도 이름의 일부로 본다.
   const ITEM_RE = new RegExp(
-    `${HEAD}((?:(?:${oneOf(MODIFIERS)})\\s+){0,2})(${NOUN})${TAIL}(?!의?\\s*(?:${CLUE}))(?!\\s*(?:몰라|모르|모른))`, 'g');
+    `${HEAD}((?:(?:${oneOf([...MODIFIERS, ...PLACES])})\\s+){0,2})(${NOUN})${TAIL}(?!의?\\s*(?:${CLUE}))(?!\\s*(?:몰라|모르|모른))`, 'g');
   const CLUE_RE = new RegExp(`${HEAD}(?:(${NOUN})의?\\s*)?(${CLUE})${TAIL}`, 'g');
   const PLACE_RE = new RegExp(`${HEAD}(${oneOf(PLACES)})`);
 
   // 유저에게 건네는 표현. "건넨 편지", "건네받다", "받아들이다"는 제외한다.
   const GIVE_RE = new RegExp([
-    '건넨다', '건넸(?!던)', '건네(?!받|지|주지|준(?!다)|줬던)',
+    '건넨다', '건넸(?!던)', '건네(?!받|지|주지|준(?!다)|줬던|줄래|줘|주세|주시|주겠|달라)',
     '쥐[여어]\\s*(?:준다|주며|주었|줬|줄게)', '(?:끼워|걸어)\\s*(?:준다|주며|줬|줄게)', '내민다', '내밀며', '내밀었',
     `${HEAD}받아(?![가-힣]|\\s*(?:든|들))`, `${HEAD}받아(?:줘|요|둬)`,
     '챙겨(?!야|\\s*왔)', '가져가(?!지|던)', `${HEAD}가져(?![가-힣])`,
-    `${HEAD}줄게`, '선물이야', '선물할게', '맡길게', '맡아\\s*(?:줘|둬)',
+    `${HEAD}줄게`, '선물이야', '선물할게', '앞에\\s*(?:펼쳐|내려|올려|밀어)\\s*놓(?:았|는다|으며)', '맡길게', '받으(?:세요|시|십시오|렴)', '챙기(?:세요|시|십시오|렴)', '드릴게', '드립니다', '맡아\\s*(?:줘|둬)',
     '(?:네가|니가|너가|당신이|그대가)\\s*(?:갖고|가지고|지니고)\\s*있어',
   ].join('|'));
+  // 물건이 직접 오가는 표현. 이때는 사전에 없는 물건도 목적어로 잡는다.
+  const HANDOVER_RE = new RegExp('건넨다|건넸(?!던)|건네(?:준다|주었|줬(?!던)|며|드)|내민다|내밀며|내밀었|쥐[여어]\\s*(?:준다|주며|주었|줬)'
+    + '|앞에\\s*(?:펼쳐|내려|올려|밀어)\\s*놓(?:았|는다|으며)');
+  const OBJECT_RE = new RegExp(`${HEAD}((?:(?:${oneOf(MODIFIERS)})\\s+){0,2})([가-힣]{2,})[을를](?![가-힣])`, 'g');
+  const NOT_THING_RE = /^(?:손.*|팔.*|인사|시선|눈길|고개|얼굴|미소|한마디|농담|질문|대답|이야기|위로|조언|제안|도움|마음|사과|악수|축하|칭찬|이름|무언가|그것|이것)$/;
   const FOUND_RE = /발견|찾았|찾아냈|보인다|보여|남아|떨어져|주웠|줍는다/;
   const NEGATIVE_RE = /없|못|않/;
 
@@ -79,18 +86,20 @@ const SubQuestDetector = (() => {
   const TIME_WORD_RE = /^(?:내일|모레|주말|다음|주|오늘|밤|저녁|아침|점심|이따|나중|언젠가|크리스마스|\d+시)/;
   // [어미, 앞말, 제목에 쓸 동사, 완료 신호]
   const PROMISE_VERBS = [
-    [/^(.*)(?:가자|갈래|데려갈게)$/, '가기', '도착|왔다|왔어|왔네|들어섰|들어선다'],
-    [/^(.*)(?:만나자|만날래|기다릴게)$/, '만나기', '만났|기다리고 있'],
-    [/^(.*)보자$/, '보기', '봤|보았'],
+    [/^(.*)(?:가자|갈래|데려갈게)$|^(?:가요|갈까요|갑시다|가시죠)$/, '가기', '도착|왔다|왔어|왔네|들어섰|들어선다'],
+    [/^(.*)(?:만나자|만날래|기다릴게|만나요|만날까요|만납시다|기다릴게요)$/, '만나기', '만났|기다리고 있'],
+    [/^(.*)보자$|^(?:봐요|봅시다|뵈어요|봬요)$/, '보기', '봤|보았'],
     [/^(.*)먹자$/, '먹기', '먹었'],
     [/^(.*)하자$/, '하기', '했'],
   ];
+  const OPENED = '열렸|열린다|열었|열리(?:고|며|자|더니|면서)|열려(?!야|면)|열고(?!\\s*싶)';
   const GOAL_VERBS = [
     [/^찾아(?:야|줘|주)/, '찾기', '찾았|찾아냈|발견했', '끝내 찾아낸 자'],
-    [/^열어(?:야|줘|주)/, '열기', '열렸|열린다|열었', '닫힌 것을 연 자'],
+    [/^열어(?:야|줘|주)/, '열기', OPENED, '닫힌 것을 연 자'],
     [/^전해(?:야|줘|주)/, '전하기', '전했|건넸|전달했', '마음을 전한 자'],
     [/^구해(?:야|줘|주)/, '구하기', '구했|구해냈', '구원자'],
     [/^지켜(?:야|줘|주)/, '지키기', '지켰|지켜냈', '끝까지 지킨 자'],
+    [/^(?:토벌|처치|퇴치)해(?:야|줘|주)/, '처치하기', '토벌했|처치했|퇴치했|쓰러뜨렸|물리쳤', '위협을 물리친 자'],
     [/^부탁(?:해|할게|드려|드립니다)/, '부탁 들어주기', '고마워|고맙', '부탁을 들어준 사람'],
   ];
   const FILLER_RE = /^(?:꼭|같이|함께|또|다시|우리|놀러|둘이|둘이서|한번|반드시|빨리|어서|좀|먼저|제발|약속해|[가-힣]+(?:에게|한테|께))$/;
@@ -103,7 +112,7 @@ const SubQuestDetector = (() => {
     text.split(/[.!?~…\n"“”*]+/).map((s) => s.trim()).filter(Boolean);
   const splitWords = (sentence) =>
     sentence
-      .replace(/(찾아|열어|전해|구해|지켜)\s+(?=줘|주)/g, '$1')
+      .replace(/(찾아|열어|전해|구해|지켜|토벌해|처치해|퇴치해)\s+(?=줘|주)/g, '$1')
       .split(/[^가-힣a-zA-Z0-9]+/).filter(Boolean);
   // ponytail: 형태소 분석 없이 끝 글자만 뗀다. 오탐이 거슬리면 LLM 추출로 교체.
   const stripPlaceJosa = (word) => word.replace(/(?<=.)(?:에서|으로|에|로|을|를)$/, '');
@@ -121,7 +130,7 @@ const SubQuestDetector = (() => {
 
   const openQuest = (place) => makeQuest('서브', `잠긴 ${place || '문'} 열기`, `${place ? `${place} ` : ''}문을 열고 안을 확인한다`, {
     hintKeywords: [place || '문', '열쇠', '문을 연다'],
-    doneSignals: [place || `${HEAD}문`, '열렸|열린다|열었|들어섰|들어선다|들어갔'],
+    doneSignals: [place || `${HEAD}문`, `${OPENED}|들어섰|들어선다|들어갔`],
     rewardTitle: `${place || '닫힌 문'}의 비밀을 연 자`,
   });
 
@@ -138,7 +147,7 @@ const SubQuestDetector = (() => {
   };
 
   const itemAction = (kind, name, place) => {
-    if (kind === '열쇠') return `*${name}로 ${place ? `${place} ` : ''}문을 연다*`;
+    if (kind === '열쇠') return `*${name}로 ${place && !name.includes(place) ? `${place} ` : ''}문을 연다*`;
     const template = ITEMS[kind].action || `{n}${objectJosa(kind)} 꺼내 보여준다`;
     return `*${template.replace('{n}', name)}*`;
   };
@@ -162,13 +171,23 @@ const SubQuestDetector = (() => {
         // 같은 답장 안에서 가장 자세히 부른 이름을 쓴다.
         const name = mentions.flat().filter((m) => m.kind === kind)
           .reduce((best, m) => (m.name.length > best.length ? m.name : best), kind);
-        const quest = itemQuest(kind, place);
+        const itemPlace = PLACES.find((p) => name.includes(p)) || place;
+        const quest = itemQuest(kind, itemPlace);
         found.set(kind, {
           type: 'item', key: `item:${name}`, name, kind,
           rarity: rarityOf(name, kind),
-          scene, action: itemAction(kind, name, place), ...(quest && { quest }),
+          scene, action: itemAction(kind, name, itemPlace), ...(quest && { quest }),
         });
       }
+    });
+    // 사전에 없는 물건: 건네는 말 바로 앞의 목적어를 본다.
+    sentences.forEach((scene, i) => {
+      const handover = mentions[i].length ? null : scene.match(HANDOVER_RE);
+      if (!handover || new RegExp(CLUE).test(scene)) return;
+      const object = [...scene.slice(0, handover.index).matchAll(OBJECT_RE)].pop();
+      if (!object || NOT_THING_RE.test(object[2])) return;
+      const name = `${object[1]}${object[2]}`.replace(/\s+/g, ' ');
+      if (!found.has(object[2])) found.set(object[2], { type: 'item', ...describeItem(name), scene });
     });
     return [...found.values()];
   };
@@ -194,7 +213,8 @@ const SubQuestDetector = (() => {
       for (const [pattern, verb, done] of PROMISE_VERBS) {
         const match = words[i].match(pattern);
         if (!match) continue;
-        let object = FILLER_RE.test(match[1]) ? '' : match[1];
+        const attached = match[1] || '';
+        let object = FILLER_RE.test(attached) ? '' : attached;
         let what = object && `${object}${verb}`;
         if (!object) {
           const at = objectIndex(words, i);

@@ -18,7 +18,11 @@ const SubQuestState = (() => {
     if (state.seenCandidates.includes(c.key)) return true;
     // "낡은 열쇠"를 안다면 그냥 "열쇠"는 같은 물건으로 본다.
     if (c.type === 'item') {
-      return c.name === c.kind && [...state.items, ...state.pending].some((i) => i.kind === c.kind);
+      // 창고 퀘스트가 이미 있다면 "창고 열쇠"도 가진 열쇠를 다르게 부른 것이다.
+      const label = c.name.slice(0, -c.kind.length).trim();
+      const samePlace = label && c.quest?.title.includes(label) && findQuest(state, c.quest.key);
+      return Boolean(c.name === c.kind || samePlace) &&
+        [...state.items, ...state.pending].some((i) => i.kind === c.kind);
     }
     const quest = findQuest(state, c.quest.key);
     if (c.type === 'clue') return Boolean(quest && (quest.ready || quest.status === '완료'));
