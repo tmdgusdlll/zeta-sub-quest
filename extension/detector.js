@@ -60,8 +60,9 @@ const SubQuestDetector = (() => {
   const CLUE = '단서|흔적|조각|기록';
 
   // "지하실 열쇠"처럼 장소도 이름의 일부로 본다.
+  // "장부에서 뜯어", "상자에 담아"는 꺼낸 곳이나 놓은 곳이라 뺀다.
   const itemPattern = (nouns) => new RegExp(
-    `${HEAD}((?:(?:${oneOf([...MODIFIERS, ...PLACES])})\\s+){0,2})(${nouns})${TAIL}(?!의?\\s*(?:${CLUE}))(?!\\s*(?:몰라|모르|모른))`, 'g');
+    `${HEAD}((?:(?:${oneOf([...MODIFIERS, ...PLACES])})\\s+){0,2})(${nouns})${TAIL}(?!에서?(?![가-힣]))(?!의?\\s*(?:${CLUE}))(?!\\s*(?:몰라|모르|모른))`, 'g');
   const CLUE_RE = new RegExp(`${HEAD}(?:(${NOUN})의?\\s*)?(${CLUE})${TAIL}`, 'g');
   const PLACE_RE = new RegExp(`${HEAD}(${oneOf(PLACES)})`);
 

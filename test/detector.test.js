@@ -397,3 +397,10 @@ test('"채집 완료했어"처럼 말해도 완료로 본다', () => {
     assert.equal(doneBy(HERB, text), false, text);
   }
 });
+
+test('물건을 꺼낸 곳이나 놓은 곳은 받은 아이템이 아니다', () => {
+  const names = (text) => detect(text).filter((c) => c.type === 'item').map((c) => c.name);
+  assert.deepEqual(names('장부에서 의뢰서를 뜯어 건넸다.'), ['의뢰서']);
+  assert.deepEqual(names('상자에 편지를 담아 내밀었다.'), ['편지']);
+  assert.deepEqual(names('장부와 의뢰서를 건넸다.'), ['장부', '의뢰서']);
+});
